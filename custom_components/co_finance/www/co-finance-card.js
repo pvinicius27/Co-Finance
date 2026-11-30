@@ -9051,7 +9051,7 @@ registrarCartoes({ layouts: { nubankv: (p) => p.pecas(FICHAS_NUBANKV[p.k.modelo]
 const BaseNova = ComprasCard;  // mesmo arquivo
 // CARTOES: incluído acima (codigo/cartoes/)
 
-const V3_VERSION = "1.0.2";  // a versão da integração (rodapé)
+const V3_VERSION = "1.0.3";  // a versão da integração (rodapé)
 const V3_MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
 const V3_SEMANA = ["S", "T", "Q", "Q", "S", "S", "D"];  // começa na segunda
 const V3_ESCURO = "compras-v3:escuro";
@@ -11930,7 +11930,10 @@ class CoFinanceCard extends BaseV3 {
     const sk = this._c2Tend();
     const naH = this._fFin.pagos_na_hora || [], nSem = this._v3Itens(this._finFiltradas().filter((l) => { if (l.c.conta) return false; const pgs = (l.c.pago_com || []).filter((pg) => pg.tipo && pg.valor > 0); return !pgs.length || pgs.some((pg) => pg.tipo !== "Crédito" && !naH.includes(pg.tipo)); })).length;
     const semF = g.s > 0.004 ? `<button class="c2-sem" data-a="v3-lista" data-k="c-sem" aria-label="${nSem} compras sem forma de pagamento, ${b(g.s)}: corrigir"><i></i><span>${nSem} sem forma · ${b(g.s)} · <u>Corrigir</u></span></button>` : "";
-    const ant = p.antecip.length ? ` · inclui ${p.antecip.map((x) => `antecipação ${this._e(this._c2NomeCartao(x.x))} ${b(x.valor)} (${x.data.slice(8, 10)}/${x.data.slice(5, 7)})`).join(", ")}` : "";
+    // antecipações: só a contagem e o total (com muitas, a lista não cabe no quadro); tocar abre a lista
+    const nA = p.antecip.length, sA = p.antecip.reduce((s, x) => s + x.valor, 0);
+    this._c2AntDe = { itens: p.antecip, per: modo === "mes" ? `${C2_MESES[Number(this._mes.slice(5, 7)) - 1]} de ${this._mes.slice(0, 4)}` : modo === "ano" ? String(this._fAno) : "todo o período" };
+    const ant = nA ? ` · inclui <button class="c2-antl" data-a="c2-ant" aria-haspopup="dialog">${nA} ${nA === 1 ? "antecipação" : "antecipações"} (${b(sA)}) ›</button>` : "";
     const exp = !!this._c2Exp;
     return `<section class="v3-card c2-heroi${exp ? "" : " recolhido"}" aria-label="Gastos, Pagamentos e A pagar"><div class="c2-tres">
       <div><span class="c2-ebl"><span class="c2-eb" title="Pela data da compra. O cartão ${atual ? "deste mês" : "do período"} vai para as próximas faturas.">Gastos${ate}${quando}</span>${g.s > 0.004 ? `<button class="c2-alerta" data-a="c2-det" data-k="g:s" title="${nSem} compras sem forma de pagamento · ${b(g.s)} · toque para corrigir">⚠ ${nSem}</button>` : ""}</span><button class="c2-v c2-vbtn" data-a="c2-det" data-k="g" title="Ver o detalhe dos gastos">${b(g.total)}${sk ? `<em class="c2-tend ${sk.cls}" title="${sk.tit}">${sk.txt}</em>` : ""}</button>
@@ -11952,8 +11955,8 @@ class CoFinanceCard extends BaseV3 {
       return `<div class="v3-resumo larga c2-res">${sk(330)}${sk(360)}<div class="c2-lin">${sk(466)}${sk(466)}</div>${sk(240)}</div>`;
     }
     const ano = this._fModo !== "mes";
-    if (!this._v2Largo) return `<div class="v3-resumo c2-res">${alerta}${heroi}${cartoes}${cal}${onde}${ano ? pagos : mes}${listaPop}${this._c2PopRg || ""}${this._c2DetPop()}</div>`;
-    return `<div class="v3-resumo larga c2-res">${alerta}${heroi}${cartoes}<div class="c2-lin">${cal}${onde}</div>${ano ? pagos : mes}${listaPop}${this._c2PopRg || ""}${this._c2DetPop()}</div>`;
+    if (!this._v2Largo) return `<div class="v3-resumo c2-res">${alerta}${heroi}${cartoes}${cal}${onde}${ano ? pagos : mes}${listaPop}${this._c2PopRg || ""}${this._c2DetPop()}${this._c2AntPop()}</div>`;
+    return `<div class="v3-resumo larga c2-res">${alerta}${heroi}${cartoes}<div class="c2-lin">${cal}${onde}</div>${ano ? pagos : mes}${listaPop}${this._c2PopRg || ""}${this._c2DetPop()}${this._c2AntPop()}</div>`;
   }
 
 
@@ -12010,6 +12013,25 @@ class CoFinanceCard extends BaseV3 {
       if (a.valor > 0.004 && d >= ini && d < fim) out.f.push({ tipo: "ant", x, valor: a.valor, data: d });
     }
     return out;
+  }
+
+  // as antecipações do período (pagas antes de a fatura vencer, para liberar limite): por cartão e por data
+  _c2AntPop() {
+    if (!this._c2AntAb || !this._c2AntDe) return "";
+    const { itens, per } = this._c2AntDe, b = (v) => this._brl(v), dm = (s) => `${s.slice(8, 10)}/${s.slice(5, 7)}`;
+    const tot = itens.reduce((s, i) => s + i.valor, 0), porK = new Map();
+    for (const i of itens) { const n = this._c2NomeCartao(i.x); porK.set(n, (porK.get(n) || 0) + i.valor); }
+    const chips = [...porK].sort((a, c) => c[1] - a[1]).map(([n, v]) => `<span class="c2-antk"><small>${this._e(n)}</small><b>${b(v)}</b></span>`).join("");
+    const ord = [...itens].sort((a, c) => c.data.localeCompare(a.data)), meses = [...new Set(ord.map((i) => i.data.slice(0, 7)))];
+    const linha = (i) => `<div class="c2-dl2"><span class="c2-dlt">${this._e(this._c2NomeCartao(i.x))}</span><span class="c2-dls">${dm(i.data)} · abate a fatura que vence ${dm(i.x.vence)}</span><span class="c2-dlv"><b>${b(i.valor)}</b></span></div>`;
+    const lista = meses.map((m) => { const d = ord.filter((i) => i.data.startsWith(m));
+      return `<div class="c2-ddia c2-antm"><span>${C2_MESES[Number(m.slice(5, 7)) - 1]} de ${m.slice(0, 4)}</span><span>${d.length} · ${b(d.reduce((s, i) => s + i.valor, 0))}</span></div>${d.map(linha).join("")}`; }).join("");
+    return `<div class="v3-pop c2-detp" role="dialog" aria-modal="true" aria-label="Antecipações de ${this._e(per)}"><div class="v3-pop-f" data-a="c2-ant-fechar"></div>
+      <div class="v3-pop-c"><div class="v3-pop-h"><span><small class="c2-eb">Pagas antes do vencimento · já contam em Pagamentos</small><b>Antecipações · ${this._e(per)}</b></span>
+        <button class="v3-ib" data-a="c2-ant-fechar" aria-label="Fechar">✕</button></div>
+        <div class="c2-dtop"><span class="c2-v">${b(tot)}</span><span class="c2-d">${itens.length} ${itens.length === 1 ? "antecipação" : "antecipações"}</span></div>
+        <div class="c2-antks">${chips}</div>
+        <div class="v3-pop-l c2-dlist">${lista}</div></div></div>`;
   }
 
   _c2DetPop() {
@@ -13141,6 +13163,8 @@ class CoFinanceCard extends BaseV3 {
       this._c2Det = { modo, aba: aba || null, mes: this._fModo === "mes" ? this._mes : this._finHoje().slice(0, 7), quem: this._fQuem || "Todos" };
       this._v3Parado = true; this._render(); return;
     }
+    if (acao === "c2-ant") { this._c2AntAb = true; this._v3Parado = true; this._render(); return; }
+    if (acao === "c2-ant-fechar") { this._c2AntAb = false; this._v3Parado = true; this._render(); return; }
     if (acao === "c2-det-fechar") { this._c2Det = null; this._v3Parado = true; this._render(); return; }
     if (acao === "c2-det-aba" && this._c2Det) { this._c2Det.aba = el.getAttribute("data-k"); this._v3Parado = true; this._render(); return; }
     if (acao === "c2-det-quem" && this._c2Det) { this._c2Det.quem = el.getAttribute("data-k"); this._v3Parado = true; this._render(); return; }
@@ -13383,6 +13407,11 @@ class CoFinanceCard extends BaseV3 {
     .c2-daba small{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--v3-mut-fg)}.c2-daba small i{width:8px;height:8px;border-radius:2px}.c2-daba b{font-size:14px;font-variant-numeric:tabular-nums}
     .c2-daba[aria-selected="true"]{background:var(--v3-mut);border-color:var(--v3-fg)}
     .c2-dlist{padding:4px 18px 16px}.c2-detp .c2-dtop,.c2-detp .c2-dabas,.c2-detp .v3-pop-h{flex:none}
+    .c2-antl{border:0;background:none;padding:0;font:inherit;color:var(--v3-pri);cursor:pointer;font-weight:600}.c2-antl:hover{text-decoration:underline}
+    .c2-antl:focus-visible{outline:2px solid var(--v3-pri);outline-offset:2px;border-radius:4px}
+    .c2-antks{display:flex;flex-wrap:wrap;gap:8px;padding:0 18px 6px;flex:none}.c2-antk{display:grid;gap:1px;padding:6px 10px;border-radius:10px;background:var(--v3-mut);font-size:12px}
+    .c2-antk small{color:var(--v3-mut-fg);font-size:11px}.c2-antk b{font-variant-numeric:tabular-nums}
+    .c2-antm{display:flex;justify-content:space-between;gap:10px}.c2-antm span:last-child{font-variant-numeric:tabular-nums}
     .c2-ddia{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--v3-mut-fg);font-weight:700;margin:14px 0 2px}
     .c2-dl2{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:1px 12px;align-items:center;padding:10px 0;border:0;border-top:1px solid var(--c2-linha);background:none;color:inherit;font:inherit;text-align:left;width:100%}
     button.c2-dl2{cursor:pointer}.c2-ddia+.c2-dl2{border-top:0}
