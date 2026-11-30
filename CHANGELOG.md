@@ -2,6 +2,11 @@
 
 Cada versão sai como **Release** no GitHub. O HACS mostra o número da versão (1.0.0, 1.0.1…) e deixa escolher qual instalar: veja [Atualizar ou voltar de versão](README.md#atualizar-ou-voltar-de-versão).
 
+## 1.0.2
+
+- **A pagar · Cartões e parcelamentos:** com muitos cartões, a fileira passava da largura do quadro e empurrava a página para o lado, sem as setas ‹ ›. Agora ela fica dentro do quadro, rola para o lado com as setas e para certinho em cada cartão. Cartão em pé (Inter, BRB, C6…) ao lado de cartão deitado: o valor embaixo de cada um fica na mesma altura.
+- **⚙ Configurações:** saiu o grupo "Tela do Resumo" (Layout A/B). Ele era do Resumo antigo; o Resumo atual tem a montagem própria.
+
 ## 1.0.1
 
 - **Importar um backup:** depois de importar, a tela recarrega todos os dados (financiamento, contas de água e luz, faturas do banco, busca e produtos). Antes, ela podia continuar mostrando o que tinha guardado de antes do import (por exemplo, pedir para ler o extrato do financiamento de novo) até a página ser recarregada.

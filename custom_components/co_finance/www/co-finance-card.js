@@ -1383,7 +1383,7 @@ function instalarFinancas(Classe) {
       ["pedidos", "Pedidos de lojas online", `${nPed ? `${nPed} ${nPed === 1 ? "pedido" : "pedidos"}` : (pdc.lojas || ["Shopee"]).join(", ")} · ${ligado ? "automático ✓" : "automático desligado"}`, pd.html],
       ["contas", "Contas da casa", lista(cc.nomes, "nenhuma conta"), cc.html],
       ["veiculos", "Veículos", (d.bens || []).length ? `${lista(bs.nomes, "")}${km ? ` · ${Number(km).toLocaleString("pt-BR")} km` : ""}` : "nenhum veículo", bs.html],
-      ...(typeof this._v3Layout === "function" ? [["resumo", "Tela do Resumo", `layout ${this._v3Layout()} · neste aparelho`, `<div class="fcfg-corpo"><div class="flay">
+      ...(typeof this._v3Layout === "function" && !this._c2Montar ? [["resumo", "Tela do Resumo", `layout ${this._v3Layout()} · neste aparelho`, `<div class="fcfg-corpo"><div class="flay">
         ${[["A", "Layout A", "Compras do mês e Pagamentos realizados um embaixo do outro, à esquerda, e os Próximos pagamentos ao lado (linha do tempo com 8 vencimentos). Embaixo, os Cartões e o calendário lado a lado."],
            ["B", "Layout B", "Compras do mês e Pagamentos realizados num quadro só, de ponta a ponta. Embaixo, os Próximos pagamentos na largura toda (linha do tempo com 10 vencimentos) e, depois, o calendário e os Cartões lado a lado."]]
           .map(([k, n, d]) => `<button class="flay-op${this._v3Layout() === k ? " on" : ""}" data-a="f-layout" data-k="${k}" aria-pressed="${this._v3Layout() === k}"><b>${n}</b><small>${d}</small></button>`).join("")}</div>
@@ -9051,7 +9051,7 @@ registrarCartoes({ layouts: { nubankv: (p) => p.pecas(FICHAS_NUBANKV[p.k.modelo]
 const BaseNova = ComprasCard;  // mesmo arquivo
 // CARTOES: incluído acima (codigo/cartoes/)
 
-const V3_VERSION = "1.0.1";  // a versão da integração (rodapé)
+const V3_VERSION = "1.0.2";  // a versão da integração (rodapé)
 const V3_MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
 const V3_SEMANA = ["S", "T", "Q", "Q", "S", "S", "D"];  // começa na segunda
 const V3_ESCURO = "compras-v3:escuro";
@@ -12439,6 +12439,7 @@ class CoFinanceCard extends BaseV3 {
   // histórico de preço abre pelo cartão do produto no topo do resultado e pelos itens da compra. Com busca, o período vai
   // para "Todo o período" (o seletor do topo); ao limpar a busca, volta o que estava.
   _v3Menu() { return super._v3Menu().filter(([k]) => k !== "produtos"); }
+  _v3Layout() { return "A"; }  // o Resumo daqui tem a montagem própria: o Layout B (do Resumo antigo) não se aplica
 
   _c2Finais(c) {
     const ks = this._fFin?.cartoes || [], out = [];
@@ -13326,13 +13327,13 @@ class CoFinanceCard extends BaseV3 {
     .c2-hpb{border:1px solid var(--v3-borda);background:var(--v3-card);border-radius:999px;padding:4px 10px;font:inherit;font-size:12.5px;color:var(--v3-pri);font-weight:600;cursor:pointer;text-align:left;max-width:100%;min-width:0;white-space:normal;overflow-wrap:anywhere;line-height:1.35;justify-self:start}
     .c2a-subs{display:grid;gap:2px;align-content:start;margin-top:6px}
     .c2p-cards3{isolation:isolate}  /* os cartões de A pagar sobem na frente só dentro do quadro: nunca por cima da barra de cima */
-    .c2p-rowwrap{position:relative}.c2p-cel{display:none}
+    .c2p-rowwrap{position:relative;min-width:0;max-width:100%}.c2p-cel{display:none}  /* min-width:0: a fileira rola por dentro em vez de alargar a página */
     @media(max-width:600px){.c2p-rowwrap{display:none}.c2p-cel{display:grid;justify-items:center}.c2p-cel>.c2-cart,.c2p-cel>.c2-leque{width:100%;max-width:380px}}
     .c2p-leg{text-align:center;margin-top:8px}
     .c2p-row{display:flex;gap:18px;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;padding:6px 2px 10px;justify-content:safe center;scroll-padding:0 2px}
     .c2p-row::-webkit-scrollbar{display:none}
-    .c2p-rcard{flex:0 0 280px;scroll-snap-align:start;display:grid;gap:2px;justify-items:center;text-align:center}
-    .c2p-rface{width:100%;cursor:pointer;border-radius:14px}.c2p-rface .fcface{width:100%!important;max-width:none!important;pointer-events:none}
+    .c2p-rcard{flex:0 0 280px;scroll-snap-align:start;display:grid;grid-template-rows:1fr auto auto;gap:2px;justify-items:center;text-align:center}
+    .c2p-rface{width:100%;cursor:pointer;border-radius:14px;align-self:center}  /* cartão em pé e deitado: o valor embaixo fica na mesma altura */.c2p-rface .fcface{width:100%!important;max-width:none!important;pointer-events:none}
     .c2p-rface:focus-visible{outline:3px solid var(--v3-pri);outline-offset:3px}
     .c2p-rcard .c2p-ctot{margin-top:8px}
     .c2p-rs{position:absolute;top:calc(50% - 40px);z-index:2;display:none}.c2p-rl{left:-6px}.c2p-rr{right:-6px}.c2p-rowwrap.sobra .c2p-rs{display:grid}
