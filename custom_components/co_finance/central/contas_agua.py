@@ -59,7 +59,9 @@ def agua(_: dict[str, Any]) -> dict[str, Any]:
                     "chave": c.get("chave"), "modelo": c.get("modelo"), "arquivo": c.get("arquivo"), "conferencia": c.get("conferencia"),
                     "proxima_leitura": c.get("proxima_leitura"), "digitada": c.get("digitada"), "pago": _pago(db, f"agua:{c['ref']}", c["vence"])})
     out.reverse()
-    return {"ok": True, "status": "agua", "nome": ((db.get("contas_casa") or {}).get("agua") or {}).get("nome") or "Água", "contas": out, "arquivos": sorted({c.get("arquivo") for c in lst if c.get("arquivo")})}
+    tiradas = {t.get("arquivo") for t in (db.get("contas_tiradas") or {}).get("agua") or [] if t.get("arquivo")}  # ler a pasta de novo não traz de volta
+    return {"ok": True, "status": "agua", "nome": ((db.get("contas_casa") or {}).get("agua") or {}).get("nome") or "Água", "contas": out,
+            "arquivos": sorted({c.get("arquivo") for c in lst if c.get("arquivo")} | tiradas)}
 
 
 def agua_ler(p: dict[str, Any]) -> dict[str, Any]:
@@ -77,6 +79,8 @@ def agua_ler(p: dict[str, Any]) -> dict[str, Any]:
     with file_lock():
         db = load_db()
         lst = db.setdefault("contas_agua", [])
+        if c.get("fatura") and any(t.get("fatura") == c["fatura"] for t in (db.get("contas_tiradas") or {}).get("agua") or []):
+            return {"ok": True, "status": "ja", "ref": c["ref"], "mensagem": f"Água {c['referencia']}: vocês apagaram esta conta; não entra de novo."}
         velha = next((x for x in lst if x["ref"] == c["ref"]), None)
         if velha and velha.get("fatura") == c["fatura"]:
             if arquivo and velha.get("arquivo") != arquivo:
@@ -94,3 +98,22 @@ def agua_ler(p: dict[str, Any]) -> dict[str, Any]:
     if not c["conferencia"]["bate"]:
         msg += f" Atenção: a soma dos serviços ({fmt_brl(c['conferencia']['soma_servicos'])}) não bate com o total."
     return {"ok": True, "status": "atualizada" if velha else "nova", "ref": c["ref"], "mensagem": msg}
+
+
+def agua_apagar(p: dict[str, Any]) -> dict[str, Any]:
+    """Apaga uma conta de água ({ref: "2026-01"}), lida do PDF ou digitada (ex.: conta de outra unidade, lançada por engano).
+    A lida do PDF fica anotada em contas_tiradas: ler a pasta de novo não a traz de volta. A marca de pago dela fica guardada."""
+    ref = str(p.get("ref") or "")
+    with file_lock():
+        db = load_db()
+        lst = db.get("contas_agua") or []
+        c = next((x for x in lst if x["ref"] == ref), None)
+        if not c:
+            raise Falha("Conta de água não encontrada.")
+        lst.remove(c)
+        if not c.get("digitada"):
+            db.setdefault("contas_tiradas", {}).setdefault("agua", []).append(
+                {"ref": ref, "fatura": c.get("fatura"), "arquivo": c.get("arquivo"), "em": now_iso()})
+        save_db(db)
+    nome = ((db.get("contas_casa") or {}).get("agua") or {}).get("nome") or "Água"
+    return {"ok": True, "status": "agua", "mensagem": f"{nome} {c['referencia']} apagada."}

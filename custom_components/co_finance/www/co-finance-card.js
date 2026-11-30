@@ -1063,7 +1063,17 @@ function instalarFinancas(Classe) {
         Pagando até <b>${this._dataCurta(x.faixas.ate + "T12:00")}</b>: <b>${this._brl(x.faixas.valor)}</b> · depois: <b>${this._brl(x.faixas.depois)}</b>.${x.pago ? ` Paga em ${this._finQuando(x.pago.em)}: ${this._brl(x.total)}.` : ""}</div></div>
         <div class="links"><button class="lnk" data-a="f-rec" data-k="${this._e(x.id.split(":")[0])}">${this._e(x.icone)} Histórico de ${this._e(x.nome.toLowerCase())} ›</button></div>` : `<div class="links"><button class="lnk" data-a="f-energia">⚡ Abrir no painel de energia ›</button></div>
       <div class="fs">Lá, abra a aba Faturas e escolha ${this._e(x.referencia || "o mês")}. Valor e consumo vêm de lá (a Equatorial); aqui só a data do pagamento.</div>`}
+      ${x.fonte === "agua" || x.fonte === "luz_pdf" ? this._finContaApagar(x) : ""}
     </dialog>`;
+  };
+
+  // água e luz: apagar a conta do mês (lançada errado, de outra unidade…). Confirma antes; a do PDF não volta ao ler a pasta.
+  P._finContaApagar = function (x) {
+    const qual = `${x.fonte === "agua" ? "a conta de água" : "a conta de luz"} de ${this._e(x.referencia || "")}`;
+    return `<div class="fpe fconta-apagar">${this._fCmApagar === x.id
+      ? `<span class="fs">Apagar ${qual} (${this._brl(x.total)})? Ela sai de A pagar e do histórico${x.fonte_txt === "digitada" ? "" : "; ler a pasta de novo não a traz de volta"}.</span>
+         <button class="btn perigo" data-a="f-cm-sim" data-k="${this._e(x.id)}">Apagar</button><button class="btn" data-a="f-cm-apagar" data-k="">Cancelar</button>`
+      : `<button class="lnk perigo" data-a="f-cm-apagar" data-k="${this._e(x.id)}">Apagar esta conta</button>`}</div>`;
   };
 
   // ---------------------------------------------------------------- água (Saneago)
@@ -2344,7 +2354,7 @@ function instalarFinancas(Classe) {
     if (a === "f-cat-nova") { const g = (id) => this.shadowRoot.getElementById(id)?.value || ""; return this._finCatsOp({ acao: "arvore", op: "nova_categoria", nome: g("fc-ncat"), icone: g("fc-ncat-ic") }); }
     if (a === "f-regra-del") return this._finCatsOp({ acao: "regra", cnpj8: k, apagar: true });
     if (a === "f-cart-sel") { this._fCartSel = k; return this._render(); }
-    if (a === "f-conta") { if (Date.now() - (this._fArrastou || 0) < 400) return; this._fConta = k; this._fPgEd = null; this._aviso = null; return this._render(); }
+    if (a === "f-conta") { if (Date.now() - (this._fArrastou || 0) < 400) return; this._fConta = k; this._fPgEd = null; this._fCmApagar = null; this._aviso = null; return this._render(); }
     if (a === "f-rec") { this._fConta = null; this._fSecao = null; this._fRec = k; this._aviso = null; return this._render(); }
     if (a === "f-fat") { this._fConta = null; this._fSecao = null; this._fFat = { aba: k === "assinaturas" ? "assinaturas" : "faturas", carregando: !this._fFatCache, dados: this._fFatCache, log: [] }; this._render(); return this._finFatCarregar(); }
     if (a === "f-fat-aba") { this._fFat = { ...this._fFat, aba: k, det: null }; return this._render(); }
@@ -2394,6 +2404,21 @@ function instalarFinancas(Classe) {
         .then(async () => { try { this._fFin = await this._api({ acao: "financeiro" }); this._fLinhasDe = null; } catch (_) { /* segue */ } return this._finFatCarregar(); });
     }
     if (a === "f-dig-salvar") return this._finDigSalvar(el.getAttribute("data-k"));
+    if (a === "f-cm-apagar") { this._fCmApagar = k || null; return this._render(); }
+    if (a === "f-cm-sim") {  // apaga a conta de água/luz do mês e volta para a lista dela
+      const [tipo, ref] = String(k).split(":"), agua = tipo === "agua";
+      this._fCmApagar = null;
+      return this._api({ acao: agua ? "agua_apagar" : "luz_apagar", ref }).then(async (r) => {
+        // aberta pela lista da água/luz: volta para ela, já sem a conta; aberta de A pagar: fecha e avisa
+        const lista = agua ? this._fAgua : this._fLuz;
+        this._fConta = null; this._aviso = lista ? null : r.mensagem;
+        if (agua) { this._fAguaCache = null; if (lista) this._fAgua = { carregando: true, dados: null, log: [{ txt: r.mensagem }] }; }
+        else { this._fLuzCache = null; if (lista) this._fLuz = { carregando: true, dados: null, log: [{ txt: r.mensagem }] }; }
+        try { this._fFin = await this._api({ acao: "financeiro" }); this._fLinhasDe = null; } catch (_) { /* segue */ }
+        this._render();
+        if (lista) return agua ? this._finAguaCarregar() : this._finLuzCarregar();
+      }, (e) => { this._aviso = "⚠ " + (e.message || e); this._render(); });
+    }
     if (a === "f-luz") { this._fConta = null; this._fSecao = null; this._fLuz = { carregando: !this._fLuzCache, dados: this._fLuzCache, log: [] }; this._render(); return this._finLuzCarregar(); }
     if (a === "f-agua") { this._fConta = null; this._fSecao = null; this._fAgua = { carregando: !this._fAguaCache, dados: this._fAguaCache, log: [] }; this._render(); return this._finAguaCarregar(); }
     if (a === "f-energia") {
@@ -13296,6 +13321,7 @@ class CoFinanceCard extends BaseV3 {
     .c2-hp{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;margin:10px 0 4px;min-width:0}  /* um item por linha, cortado no fim: nunca alarga a ficha */
     .c2-hpb{border:1px solid var(--v3-borda);background:var(--v3-card);border-radius:999px;padding:4px 10px;font:inherit;font-size:12.5px;color:var(--v3-pri);font-weight:600;cursor:pointer;text-align:left;max-width:100%;min-width:0;white-space:normal;overflow-wrap:anywhere;line-height:1.35;justify-self:start}
     .c2a-subs{display:grid;gap:2px;align-content:start;margin-top:6px}
+    .c2p-cards3{isolation:isolate}  /* os cartões de A pagar sobem na frente só dentro do quadro: nunca por cima da barra de cima */
     .c2p-rowwrap{position:relative}.c2p-cel{display:none}
     @media(max-width:600px){.c2p-rowwrap{display:none}.c2p-cel{display:grid;justify-items:center}.c2p-cel>.c2-cart,.c2p-cel>.c2-leque{width:100%;max-width:380px}}
     .c2p-leg{text-align:center;margin-top:8px}

@@ -12,8 +12,12 @@ A primeira versão com número de release. A tela nova, que estava em teste, pas
 - **Compras · busca única:** um campo só procura por loja, área, pessoa, forma de pagamento, final do cartão, número do pedido, item e valor. Uma palavra que é nome de produto procura só nos itens. O período é o mesmo seletor de mês do topo; com busca, o padrão é "Todo o período".
 - **Produto:** buscar um produto mostra cartões com o total gasto nele (e o valor da nota inteira embaixo). Tocar abre o histórico de preço: gráfico, tabela com data, loja, quantidade e preço, e o código de barras (EAN) ou o código da loja.
 - **Áreas:** ao tocar numa área, a janela mostra o gráfico e as subcategorias. "Onde gastou" aparece só ao escolher uma subcategoria, ao lado da lista. Com uma subcategoria só, aparece direto.
-- **A pagar:** o seletor do topo virou o período, com as opções 30 dias, 60 dias, 90 dias e 12 meses. A pagar conta sempre de hoje para frente, por isso o seletor de mês saiu. Em "Cartões e parcelamentos", os cartões ficam lado a lado no computador e no tablet, e rolam para o lado quando não cabem. No celular, aparecem como no Resumo, empilhados ou lado a lado.
+- **A pagar:** o seletor do topo virou o período, com as opções 30 dias, 60 dias, 90 dias e 12 meses. A pagar conta sempre de hoje para frente, por isso o seletor de mês saiu. Em "Cartões e parcelamentos", os cartões ficam lado a lado no computador e no tablet, e rolam para o lado quando não cabem. No celular, aparecem como no Resumo, empilhados ou lado a lado. Ao rolar a página, os cartões passam por baixo da barra do topo.
 - A aba **Produtos** saiu do menu. O que ela mostrava agora aparece na busca de Compras.
+
+### Contas da casa
+
+- **Apagar uma conta de água ou de luz** (lançada errado, de outra unidade…): abra a conta e vá em **Editar › Apagar esta conta**. Ela sai de A pagar e do histórico. Se veio de um PDF, ler a pasta de novo não a traz de volta.
 
 ### Datas das compras
 
