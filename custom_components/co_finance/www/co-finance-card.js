@@ -2339,7 +2339,10 @@ function instalarFinancas(Classe) {
           const r = await this._hass.fetchWithAuth("/api/co_finance/importar", { method: "POST", body: f, headers: { "Content-Type": "application/zip" } });
           const j = await r.json().catch(() => ({}));
           if (!r.ok || j.ok === false) throw new Error(j.mensagem || (r.status === 413 ? "Arquivo grande demais para enviar pela tela." : `Não deu para importar (${r.status}).`));
-          this._aviso = j.mensagem; this._fFin = null;
+          // os dados agora são outros: esquece tudo o que a tela guardou (financiamento, água, luz, faturas, busca, produtos)
+          this._aviso = j.mensagem; this._fFin = null; this._finDados = null; this._fAguaCache = null; this._fLuzCache = null;
+          this._fFatCache = null; this._v3FatPedido = false; this._fLinhasCache = null; this._fLinhasDe = null; this._c2Idx = null; this._c2ProdCache = null;
+          this._prods = null; this._prodErro = null; this._c2ProdPedido = false; this._v3ProdPedido = false;
           await this._carregar();
         } catch (e) { this._aviso = "⚠ " + (e.message || e); }
         this._render();
@@ -9048,7 +9051,7 @@ registrarCartoes({ layouts: { nubankv: (p) => p.pecas(FICHAS_NUBANKV[p.k.modelo]
 const BaseNova = ComprasCard;  // mesmo arquivo
 // CARTOES: incluído acima (codigo/cartoes/)
 
-const V3_VERSION = "1.0.0";  // a versão da integração (rodapé)
+const V3_VERSION = "1.0.1";  // a versão da integração (rodapé)
 const V3_MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
 const V3_SEMANA = ["S", "T", "Q", "Q", "S", "S", "D"];  // começa na segunda
 const V3_ESCURO = "compras-v3:escuro";

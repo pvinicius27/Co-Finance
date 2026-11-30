@@ -2,6 +2,10 @@
 
 Cada versão sai como **Release** no GitHub. O HACS mostra o número da versão (1.0.0, 1.0.1…) e deixa escolher qual instalar: veja [Atualizar ou voltar de versão](README.md#atualizar-ou-voltar-de-versão).
 
+## 1.0.1
+
+- **Importar um backup:** depois de importar, a tela recarrega todos os dados (financiamento, contas de água e luz, faturas do banco, busca e produtos). Antes, ela podia continuar mostrando o que tinha guardado de antes do import (por exemplo, pedir para ler o extrato do financiamento de novo) até a página ser recarregada.
+
 ## 1.0.0
 
 A primeira versão com número de release. A tela nova, que estava em teste, passa a ser **a** tela do CoFinance.
