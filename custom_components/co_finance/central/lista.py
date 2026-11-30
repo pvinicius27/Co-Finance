@@ -156,8 +156,10 @@ _FORA_DA_LISTA = ("fatura_banco", "ajustes", "registrado_em")  # a tela não usa
 
 def _na_lista(c: dict[str, Any]) -> dict[str, Any]:
     out = {k: v for k, v in sem_link(c).items() if k not in _FORA_DA_LISTA}
-    if c.get("origem") == "manual":  # a busca de Compras acha pelo que foi comprado (lançado à mão)
-        out["itens_txt"] = " ".join(i.get("descricao") or "" for i in c.get("itens") or [])[:200]
+    if c.get("itens"):  # a busca de Compras acha pelo que foi comprado (itens da nota, do pedido ou lançados à mão)
+        its = [i for i in c["itens"] if (i.get("descricao") or "").strip()]
+        out["itens_txt"] = " · ".join(i["descricao"].strip().replace(" · ", " - ") for i in its)
+        out["itens_v"] = [round(float(i.get("total") or 0), 2) for i in its]  # o valor de cada item: a busca por produto soma o produto, não a nota
     if (lt := litros(c)) > 0:
         out["litros"] = lt  # abastecimento: o Editar mostra o grupo Veículo
     if c.get("data_compra"):
@@ -200,6 +202,7 @@ def _detalhe(db: dict[str, Any], c: dict[str, Any]) -> dict[str, Any]:
         if i.get("unit") is None:
             continue
         k = chave_produto(i, cnpj)
+        i["chave"] = _grupo(db, k)  # a ficha abre o histórico de preço deste produto
         ent = g.get(_grupo(db, k), [])
         e = {"data": c.get("emissao"), "loja": nome_loja(c["loja"]), "cnpj8": cnpj[:8], "unit": i["unit"],
              "un": (i.get("un") or "").upper(), "chave": k, "descricao": i.get("descricao") or ""}
@@ -209,6 +212,17 @@ def _detalhe(db: dict[str, Any], c: dict[str, Any]) -> dict[str, Any]:
         a, v = _variacao(ent, e)
         i["comparacao"] = {"de": a["unit"], "data": a["data"], "loja": a["loja"], "promo_antes": a["promo"],
                            "variacao": round(v, 4)} if a else None
+    cob = min((str(l.get("data") or "")[:10] for f in (db.get("faturas_banco") or {}).values() for l in f.get("linhas") or []
+               if l.get("compra") == c["id"] and (l.get("tipo") or "compra") == "compra" and l.get("data")), default="")
+    if cob:  # a ficha mostra a cobrança da fatura já ligada, mesmo antes de a regra das datas gravar o histórico
+        out["datas"] = {**(c.get("datas") or {}), "cobranca": cob}
+    if c.get("cancelado"):  # cancelada: o estorno que a fatura trouxe (ligado a ela ou a outra parte do mesmo pedido)
+        ped_id = (c.get("pedido") or {}).get("id")
+        sib = {c["id"]} | {x.get("compra") for x in next((pd["partes"] for pd in db.get("pedidos") or [] if ped_id and pd.get("id") == ped_id), [])}
+        est = sorted(str(l.get("data") or "")[:10] for f in (db.get("faturas_banco") or {}).values() for l in f.get("linhas") or []
+                     if l.get("tipo") == "estorno" and l.get("compra") in sib and abs(abs(l.get("valor") or 0) - (c.get("valor_pago") or 0)) < 0.05)
+        if est:
+            out["estorno_em"] = est[0]
     out["fatura_txt"] = texto_fatura(db, c)
     out["motivos_cobrado"] = MOTIVOS_COBRADO
     out["carteiras"] = CARTEIRAS
@@ -637,6 +651,47 @@ def recuperar(p: dict[str, Any]) -> dict[str, Any]:
         db["compras"].sort(key=lambda x: x.get("emissao") or "", reverse=True)
         save_db(db)
     return {"ok": True, "status": "recuperada", "id": c["id"], "mensagem": f"Compra recuperada: {nome_loja(c['loja'])}, {fmt_brl(valor_efetivo(c))}."}
+
+
+def cancelar(p: dict[str, Any]) -> dict[str, Any]:
+    """Ficha › "Compra cancelada?" (a loja nem sempre manda e-mail): a compra sai dos gastos e fica aguardando o estorno, que a
+    fatura do banco traz depois. Na loja online, só a parte do pedido desta compra (as outras do mesmo pedido continuam).
+    {"id", "desfazer": true} volta como estava."""
+    import copy
+    with file_lock():
+        db = load_db()
+        c = next((x for x in db["compras"] if x["id"] == p.get("id")), None)
+        if not c:
+            raise Falha("Compra não encontrada (pode ter sido excluída).")
+        ped = next((x for x in db.get("pedidos") or [] if x.get("id") and x["id"] == (c.get("pedido") or {}).get("id")), None)
+        parte = next((x for x in (ped or {}).get("partes") or [] if x.get("compra") == c["id"]), None)
+        if p.get("desfazer"):
+            k = c.pop("cancelado", None)
+            if not k:
+                return {"ok": True, "status": "cancelar", "mensagem": "Essa compra não estava cancelada."}
+            if k.get("cobrado_antes") is None:
+                c.pop("cobrado", None)
+            else:
+                c["cobrado"] = k["cobrado_antes"]
+            if parte:
+                parte["situacao"] = k.get("parte_antes") or "ok"
+                parte.pop("cancelada_em", None)
+            if ped and k.get("pedido_antes"):
+                ped["situacao"] = k["pedido_antes"]
+            msg = f"Cancelamento desfeito: {nome_loja(c['loja'])} volta a contar nos gastos."
+        else:
+            if c.get("cancelado"):
+                return {"ok": True, "status": "cancelar", "mensagem": "Essa compra já está cancelada."}
+            c["cancelado"] = {"em": now_iso(), "por": "ficha", "cobrado_antes": copy.deepcopy(c.get("cobrado")),
+                              **({"pedido": ped["id"]} if ped else {}), **({"parte_antes": parte.get("situacao")} if parte else {})}
+            c["cobrado"] = {"valor": 0.0, "motivo": "Outro", "via": "cancelada"}
+            if parte:
+                parte["situacao"], parte["cancelada_em"] = "cancelada", now_iso()
+            if ped and all(x.get("situacao") == "cancelada" for x in ped["partes"]):
+                c["cancelado"]["pedido_antes"], ped["situacao"] = ped.get("situacao"), "cancelado"
+            msg = f"Compra cancelada: {nome_loja(c['loja'])}, {fmt_brl(c.get('valor_pago'))}. Não conta mais nos gastos; o estorno vem na fatura."
+        save_db(db)
+    return {"ok": True, "status": "cancelar", "mensagem": msg}
 
 
 def excluir(p: dict[str, Any]) -> dict[str, Any]:

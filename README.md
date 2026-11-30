@@ -7,7 +7,8 @@ Compras, cartões, faturas e contas da casa dentro do Home Assistant. O CoFinanc
 - **Cupom fiscal pelo QR Code (NFC-e):** os itens entram sozinhos, com loja, data e forma de pagamento.
 - **Faturas de cartão em PDF:** são lidas no navegador, conferidas com as compras, e o que faltar vira compra. Cada fatura mostra o **gasto do mês** (custo real) e o boleto: quando parte da fatura é paga antes do vencimento (antecipação para liberar limite), o boleto fica menor, mas o gasto do mês continua o mesmo. Antecipou antes de a fatura fechar? Toque em **Antecipei** no cartão, em A pagar: o valor sai do que falta pagar na hora, e quando a fatura do banco for lida o pagamento dela confirma (sem contar duas vezes). Bancos: Santander, Bradesco, Banco do Brasil, Itaú, BRB, BTG, Caixa, Inter e Nubank.
 - **Lançamento à mão** do que não tem nota.
-- **Resumo do mês**, áreas de gasto (mercado, casa, carro…), contas a pagar e comparação de preço do mesmo produto entre mercados.
+- **Quatro abas:** Resumo do mês, A pagar (30, 60, 90 dias ou 12 meses), Áreas de gasto (mercado, casa, carro…) e Compras.
+- **Busca única em Compras:** loja, área, pessoa, forma de pagamento, final do cartão, número do pedido, item ou valor. Buscar um produto mostra o histórico de preço dele entre mercados.
 - **Avisos no telefone** do que vence, com o botão "✓ Paguei".
 - **Financiamento imobiliário (SAC + TR):** lê o extrato do banco em PDF e mostra o saldo devedor, a próxima parcela calculada com a TR do Banco Central, a projeção até a quitação, o simulador de amortização extra e o que informar no Imposto de Renda. A parcela entra em A pagar como conta da casa.
 - **Pessoas, cartões e áreas** saem do seu cadastro. Nada vem com nomes prontos.
@@ -38,6 +39,8 @@ No extrato do financiamento, o navegador manda ao Home Assistant só a tabela de
 3. Cole `https://github.com/pvinicius27/Co-Finance`, escolha o tipo **Integração** e toque em **Adicionar**.
 4. Procure **CoFinance** no HACS e toque em **Baixar**.
 5. **Reinicie o Home Assistant** (Configurações › Sistema › ⏻ Reiniciar).
+
+O HACS instala a versão mais nova (por exemplo **1.0.0**). O que mudou em cada versão está no [CHANGELOG](CHANGELOG.md).
 
 ### 2. Adicionar a integração
 
@@ -115,6 +118,15 @@ As compras da Shopee, Amazon, TikTok Shop e Mercado Livre podem entrar sozinhas 
 2. Crie a **senha de app** do Gmail.
 3. Adicione a integração **IMAP** do Home Assistant com essa caixa.
 4. Volte à tela e toque na caixa para o CoFinance ler. Só a caixa escolhida é lida; outras caixas de e-mail do Home Assistant ficam de fora.
+
+## Atualizar ou voltar de versão
+
+Cada versão do CoFinance sai como **Release** no GitHub, com número (1.0.0, 1.0.1…).
+
+- **Atualizar:** quando sai uma versão nova, o Home Assistant mostra a atualização em Configurações. Instale e reinicie o Home Assistant.
+- **Instalar outra versão:** no HACS, abra o CoFinance, toque em **⋮ › Baixar novamente** e escolha a versão na lista. Reinicie o Home Assistant e recarregue a página do navegador.
+
+Antes de voltar para uma versão mais antiga, use **⬇ Exportar tudo** (veja abaixo). Uma versão antiga lê os dados de uma versão nova, mas não conhece os campos que vieram depois.
 
 ## Backup e mudança de Home Assistant
 

@@ -9022,7 +9022,7 @@ registrarCartoes({ layouts: { nubankv: (p) => p.pecas(FICHAS_NUBANKV[p.k.modelo]
 const BaseNova = ComprasCard;  // mesmo arquivo
 // CARTOES: incluído acima (codigo/cartoes/)
 
-const V3_VERSION = "0.0.50";  // a versão da integração (rodapé)
+const V3_VERSION = "1.0.0";  // a versão da integração (rodapé)
 const V3_MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
 const V3_SEMANA = ["S", "T", "Q", "Q", "S", "S", "D"];  // começa na segunda
 const V3_ESCURO = "compras-v3:escuro";
@@ -9823,7 +9823,7 @@ class ComprasV3Card extends BaseV2 {
       <div class="v3-hd"><h2>Pagamentos realizados</h2>${this._v3PagoNormal(P.pago)}</div><span class="v3-total">${this._brl(P.pago)}</span>
       <span class="v3-num-d">${P.pago > 0.004 ? `${P.n} ${P.n === 1 ? "pagamento" : "pagamentos"} ${quando}${atual ? " · até hoje" : ""}` : "nada pago neste período"}</span>
       ${quebra([["Faturas", P.fat, "p-fat"], ["Antecipações", P.ant, "p-ant"], ["Pix / débito", P.naHora, "p-vista"], ["Contas fixas", P.con, "p-contas"]])}</div></section>` : `<section class="v3-card v3-rk v3-sk"><div class="v3-rk-t"><div class="v3-hd"><h2>Pagamentos realizados</h2></div><i class="v3-skb" style="width:55%;height:30px"></i><i class="v3-skb" style="width:35%"></i><i class="v3-skb" style="width:90%;margin-top:auto"></i></div></section>`;
-    const heroi = `<div class="v3-rks">${kpiC}${kpiP}</div>`;  // devemos / a receber: só no sino
+    const heroi = this._c2Heroi ? this._c2Heroi() : `<div class="v3-rks">${kpiC}${kpiP}</div>`;  // devemos / a receber: só no sino · _c2Heroi: o card (compras-v4) troca a faixa de cima
     const alerta = this._v3Alerta();
     const vazio = modo === "mes" && !itens.length;
     const cal = vazio ? `<section class="v3-card v3-cal"><div class="v3-hd"><h2>Compras em ${this._v3MesT(this._mes)}</h2></div>
@@ -9833,6 +9833,7 @@ class ComprasV3Card extends BaseV2 {
     const cartoes = F ? this._v3Cartoes() : "", futuro = F ? this._v3Futuro() || this._v3PagosMes() : "";
     const onde = vazio ? "" : this._v3Onde(lst, total), mes = modo === "mes" ? this._v3MesAMes(false) : "", pagos = vazio ? "" : this._v3ComoPago(lst);
     const listaPop = this._v3ListaK ? this._v3ListaPop(itensC, idx) : "";
+    if (this._c2Montar) return this._c2Montar({ alerta, heroi, cal, cartoes, onde, mes, pagos, listaPop });  // o card (compras-v4) monta do jeito dele
     if (!this._v2Largo) return modo === "mes" ? `<div class="v3-resumo">${alerta}${heroi}${futuro}${cal}${cartoes}${onde}${mes}${listaPop}</div>`
       : `<div class="v3-resumo">${alerta}${heroi}${cartoes}${cal}${onde}${pagos}${listaPop}</div>`;  // Ano e Tudo: sem as Últimas compras
     // Ano e Tudo: Compras e Pagamentos um embaixo do outro, os Cartões ao lado na mesma altura; embaixo, o Mês a mês e o
@@ -10166,7 +10167,7 @@ class ComprasV3Card extends BaseV2 {
   _v3Cartoes() {
     const F = this._fFin, pessoa = this._fQuem !== "Todos" ? this._fQuem : null, modo = this._fModo, hoje = F.hoje;
     // no Resumo o cartão mostra o gasto: fatura lida com antecipação vale o gasto do mês, não o boleto
-    const parte = (x) => x.tipo !== "fatura" ? x : pessoa ? { ...x, total: Math.round((x.itens || []).filter((i) => i.quem === pessoa).reduce((s, i) => s + (i.valor || 0), 0) * 100) / 100 }
+    const parte = (x) => x.tipo !== "fatura" ? x : pessoa ? { ...x, total: this._c2ParteFat ? this._c2ParteFat(x, pessoa, x.gasto_mes ?? x.total) : Math.round((x.itens || []).filter((i) => i.quem === pessoa).reduce((s, i) => s + (i.valor || 0), 0) * 100) / 100 }
       : x.gasto_mes != null ? { ...x, total: x.gasto_mes, boleto: x.total } : x;
     const faturas = (F.faturas || []).map(parte);
     const doPer = (x) => modo === "mes" ? x.vence.slice(0, 7) === this._mes : modo === "ano" ? x.vence.slice(0, 4) === this._fAno : true;
@@ -10213,6 +10214,7 @@ class ComprasV3Card extends BaseV2 {
     if (!cards.length) return `<section class="v3-card"><div class="v3-hd"><h2>Cartões</h2></div><div class="v3-vazio">Nenhum cartão${pessoa ? ` de ${this._e(pessoa)}` : ""} cadastrado.</div></section>`;
     this._fCartLista = cards.map((c) => c.k.id);
     if (!this._fCartLista.includes(this._fCartSel)) this._fCartSel = this._fCartLista[0];
+    this._v3CartoesLista = cards;  // o card (compras-v4) desenha os mesmos cartões do jeito dele
     const sel = cards.find((c) => c.k.id === this._fCartSel) || cards[0];
     const tpl = document.createElement("template");
     tpl.innerHTML = this._v2Face(this._finPilha(cards, Math.max(0, this._fCartLista.indexOf(this._fCartSel))), sel, hoje);
@@ -10634,7 +10636,7 @@ class ComprasV3Card extends BaseV2 {
     if (!this._v3PgIds.includes(this._v3PgCart)) this._v3PgCart = this._v3PgIds[0];
     const i = this._v3PgIds.indexOf(this._v3PgCart), { k, x } = ord[i];
     const nome = (kk) => this._finNomeCartao(kk);
-    const parte = (y) => !pessoa ? y.total : (y.itens || []).filter((it) => it.quem === pessoa).reduce((s, it) => s + (it.valor || 0), 0);
+    const parte = (y) => !pessoa ? y.total : this._c2ParteFat ? this._c2ParteFat(y, pessoa, y.total) : (y.itens || []).filter((it) => it.quem === pessoa).reduce((s, it) => s + (it.valor || 0), 0);
     const fin = Object.entries(k.finais || {}).find(([, v]) => !v.parado && (!pessoa || v.quem === pessoa));
     const atras = ord.filter((_, j) => j !== i).slice(0, 2).map((o, j) => `<span class="v3-peek p${j + 1}" style="${this._v3CorFaixa(o.k)}"></span>`).join("");
     const ftpl = document.createElement("template");
@@ -10841,7 +10843,7 @@ class ComprasV3Card extends BaseV2 {
     const cab0 = `<div class="v3-dh"><h2>Compra</h2>${fechar}</div>`;
     if (c.carregando) return `${cab0}<div class="v3-vazio">Abrindo a compra…</div>`;
     const idx = this._v3Faturas(), [st, tom] = this._v3Status(c, idx, true), area = c.categoria || "Outros";
-    const dt = new Date(c.data_compra || c.emissao), q = this._dia(c.data_compra || c.emissao);
+    const dt = new Date(c.data_compra ? `${String(c.data_compra).slice(0, 10)}T12:00` : c.emissao), q = this._dia(c.data_compra || c.emissao);  // só a data: meio-dia, para o fuso não voltar um dia
     const diaTxt = isNaN(dt) ? "" : `${dt.getDate()} de ${V3_MESES[dt.getMonth()]} de ${dt.getFullYear()}${c.data_compra ? "" : ` · ${q.hora}`}${c.loja?.cidade ? ` · ${this._e(c.loja.cidade)}` : ""}`;
     const origem = c.via === "applepay" ? "Pago pelo telefone" : c.via === "fatura" ? "Veio da fatura" : c.via === "pedido" ? `E-mail do pedido ${c.pedido?.loja || ""}`.trim()
       : c.origem === "manual" ? "Lançada à mão" : c.pedido ? `Nota · pedido ${c.pedido.loja}` : "Nota fiscal";
@@ -10857,7 +10859,7 @@ class ComprasV3Card extends BaseV2 {
     const cab = `${cab0}<div class="v3-dtop"><span class="v3-it-ic g">${V3_SVG(this._v3Icone(c))}</span>
         <span class="v3-dnome"><b>${this._e(c.loja_curta)}</b><small>${origem} · <i style="background:${this._finInfo(area).cor}"></i>${this._e(this._classe(c))}</small></span>
         <span class="v3-dval">${valor}${c.cobrado ? `<small>nota ${this._brl(c.valor_pago)}</small>` : ""}</span></div>
-      <div class="v3-chips">${chips}</div><div class="v3-ddata">${diaTxt}</div>`;
+      <div class="v3-chips">${chips}</div>${this._c2Heroi ? this._c2Datas(c, dt, q) : `<div class="v3-ddata">${diaTxt}</div>`}`;
     const falta = (c.pago_com || []).some((p) => !p.tipo) || (c.pago_com || []).some((p) => p.tipo === "Crédito" && !p.cartao && (c.cartoes || []).length);
     const aviso = this._aviso ? `<div class="aviso" role="status">${this._e(this._aviso)}</div>` : "";
     const p = this._v3Ed || this._v3Nota ? this._v2Partes() : null;
@@ -10992,7 +10994,10 @@ class ComprasV3Card extends BaseV2 {
       const dentro = `<span class="v3-ped-v">${this._e(x.vendedor || x.numero)}<small>${st}${x.cupom ? ` · cupom ${this._brl(x.cupom)}` : ""}</small></span><b>${x.situacao === "cancelada" ? `<s>${this._brl(x.pago)}</s>` : this._brl(x.pago)}</b>`;
       return eu || !x.compra ? `<div class="v3-ped-l${eu ? " eu" : ""}">${dentro}</div>` : `<button class="v3-ped-l" data-a="abrir" data-id="${this._e(x.compra)}">${dentro}</button>`;
     }).join("");
-    return `<section class="v3-cam v3-ped"><div class="v3-cam-t">Pedido ${this._e(pd.loja)} · ${dc(pd.data)}${n > 1 ? ` · ${n} lojas` : ""}</div>
+    // o número do pedido da loja (vem sozinho do e-mail), para achar e conferir depois
+    const num = "";  // o número do pedido fica na tabelinha do topo da ficha (_c2Datas)
+    const numH = num ? `<div class="v3-ped-num">Pedido nº <b>${this._e(num)}</b><button class="v3-link" data-a="c2-copiar" data-k="${this._e(num)}">${this._c2Copiado === num ? "Copiado ✓" : "Copiar"}</button></div>` : "";
+    return `<section class="v3-cam v3-ped"><div class="v3-cam-t">Pedido ${this._e(pd.loja)} · ${dc(pd.data)}${n > 1 ? ` · ${n} lojas` : ""}</div>${numH}
       <div class="v3-ped-tot"><b>${this._brl(pd.total)}</b><span>${this._e(como)}${onde ? ` · ${this._e(onde)}` : ""}</span></div>
       ${n > 1 ? `<div class="v3-ped-ls">${linhas}</div>` : ""}${this._v3Valores(c, pd, cob)}</section>`;
   }
@@ -11707,7 +11712,1762 @@ class ComprasV3Card extends BaseV2 {
   }
 }
 
-if (!customElements.get("co-finance-card")) customElements.define("co-finance-card", ComprasV3Card);
+// ComprasV3Card: base do co-finance-card (não registrado)
+window.customCards = window.customCards || [];
+
+
+
+// ----- compras-v4-card (o card) ----------------------------------------------
+
+// CoFinance — o card (custom:co-finance-card). Herda o compras-v3-card (dados e ações: Paguei, Antecipei…);
+// muda o jeito de contar e de mostrar. Três números, cada um com uma regra só:
+//   Gastos      pela data da compra (contas fixas entram no dia em que foram pagas); parcelado pelo valor cheio
+//   Pagamentos  pela data em que o dinheiro saiu: faturas que venceram (o boleto) + antecipações (no dia) + Pix/débito + contas
+//   A pagar     a partir de hoje: faturas e contas ainda não pagas nos próximos 12 meses
+// Decisões em Desktop\Dev\co-finance\dashboard-decisoes-e-mapa.md.
+// compras-v3-card: incluído acima
+
+const BaseV3 = ComprasV3Card;  // mesmo arquivo
+// (as constantes do v3 ficam presas no módulo dele: aqui, as nossas, com outro nome para não colidir no arquivo único)
+const C2_MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+const C2_SEMANA = ["S", "T", "Q", "Q", "S", "S", "D"];
+const C2_ICO = {
+  esq: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>',
+  dir: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>',
+};
+
+const C2_SVG = (k) => `<svg class="v3-ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${{
+  busca: '<circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/>',
+  etiqueta: '<path d="M3.5 12.5V4.5a1 1 0 0 1 1-1h8l8.5 8.5-9 9z"/><circle cx="8" cy="8" r="1.4"/>',
+}[k] || ""}</svg>`;
+
+class CoFinanceCard extends BaseV3 {
+  // ---------------------------------------------------------------- os três números
+  // pedaços: c = cartão de crédito · v = Pix/débito/dinheiro (pago na hora) · k = contas fixas · s = sem forma
+  _c2Gastos(lst) {
+    const naHora = this._fFin?.pagos_na_hora || [], o = { c: 0, v: 0, k: 0, s: 0 };
+    for (const l of lst) {
+      if (l.c.conta) { o.k += l.valor; continue; }
+      const pgs = (l.c.pago_com || []).filter((pg) => pg.tipo), soma = pgs.reduce((s, pg) => s + (pg.valor || 0), 0);
+      if (!pgs.length || soma < 0.004) { o.s += l.valor; continue; }
+      for (const pg of pgs) o[pg.tipo === "Crédito" ? "c" : naHora.includes(pg.tipo) ? "v" : "s"] += l.valor * (pg.valor || 0) / soma;  // "Outro" e afins: sem forma certa (a corrigir)
+    }
+    return { ...o, total: o.c + o.v + o.k + o.s };
+  }
+
+  // parte de uma pessoa numa fatura: o valor da fatura (o do banco, quando foi lida) dividido na proporção das compras
+  // de cada um; nunca passa do boleto. "base" é o valor que a tela usa (boleto, o que falta pagar ou o gasto do mês).
+  _c2ParteFat(x, quem, base) {
+    const b = base ?? x.a_pagar ?? x.total;
+    if (!quem || quem === "Todos") return b;
+    const its = x.itens || [], tot = its.reduce((s, i) => s + (i.valor || 0), 0);
+    if (!(tot > 0.004)) return 0;
+    const meu = its.filter((i) => i.quem === quem).reduce((s, i) => s + (i.valor || 0), 0);
+    return Math.round(b * Math.min(1, meu / tot) * 100) / 100;
+  }
+
+  _c2Pagamentos([ini, fim]) {
+    const F = this._fFin, naHora = F.pagos_na_hora || [], pessoa = this._fQuem !== "Todos" ? this._fQuem : null;
+    const o = { c: 0, v: 0, k: 0, s: 0, ant: 0, fat: 0, itens: [], antecip: [] };
+    for (const c of this._compras()) {  // Pix, débito e afins: saem no dia da compra
+      const d = String(c.emissao || "").slice(0, 10);
+      if (d < ini || d >= fim || d < F.marco || (pessoa && c.quem !== pessoa)) continue;
+      for (const pg of c.pago_com || []) if (naHora.includes(pg.tipo)) o.v += pg.valor || 0;
+    }
+    for (const x of this._finObrigacoes()) {
+      if (x.tipo === "fatura") {  // fatura: o boleto, no vencimento (a antecipação conta à parte, no dia em que saiu)
+        if (!x.pago || x.vence < ini || x.vence >= fim) continue;
+        const v = this._c2ParteFat(x, pessoa);
+        if (v > 0.004) { o.fat += v; o.itens.push({ tipo: "fatura", x, valor: v, data: x.vence }); }
+      } else {  // conta fixa: no dia em que foi paga
+        const d = String(x.pago?.em || "").slice(0, 10);
+        if (!x.pago || d < ini || d >= fim || !this._finDoFiltro(x)) continue;
+        o.k += x.total; o.itens.push({ tipo: "conta", x, valor: x.total, data: d });
+      }
+    }
+    if (!pessoa) for (const x of F.faturas || []) {  // antecipações: no dia em que o dinheiro saiu
+      for (const a of x.antecipacoes_banco || x.antecipacoes || []) {
+        const d = String(a.data || "").slice(0, 10);
+        if (a.valor > 0.004 && d >= ini && d < fim) { o.ant += a.valor; o.antecip.push({ x, valor: a.valor, data: d }); }
+      }
+    }
+    o.c = o.fat + o.ant;
+    return { ...o, total: o.c + o.v + o.k };
+  }
+
+  _c2APagar() {
+    const hoje = this._finHoje(), lim = this._finSomaMes(hoje.slice(0, 7), 12) + hoje.slice(7), o = { c: 0, k: 0, itens: [] };
+    for (const x of this._finObrigacoes()) {
+      if (x.pago || x.vence < hoje || x.vence >= lim) continue;
+      if (x.tipo !== "fatura" && !this._finDoFiltro(x)) continue;
+      const v = x.tipo === "fatura" ? this._c2ParteFat(x, this._fQuem) : x.a_pagar ?? x.total;
+      if (!(v > 0.004)) continue;
+      o[x.tipo === "fatura" ? "c" : "k"] += v; o.itens.push({ x, valor: v });
+    }
+    // as contas que se repetem (financiamento, internet, luz, água, parcelas da casa) só vêm com o próximo vencimento:
+    // repete mês a mês até completar 12 meses, com o mesmo valor (previsto); parcelada, só até a última parcela
+    const tem = new Set(o.itens.map((i) => `${i.x.nome}|${i.x.vence.slice(0, 7)}`)), prox = new Map();
+    for (const i of o.itens) if (i.x.tipo !== "fatura" && !prox.has(i.x.nome)) prox.set(i.x.nome, i);
+    // luz e água (valor muda todo mês): a média das 3 últimas pagas, todo mês até completar 12 — mesmo sem conta em aberto
+    const variaveis = new Map();
+    for (const x of this._finObrigacoes()) {
+      if (x.tipo === "fatura" || !["energia", "agua"].includes(x.fonte) || !this._finDoFiltro(x)) continue;
+      (variaveis.get(x.nome) || variaveis.set(x.nome, []).get(x.nome)).push(x);
+    }
+    for (const [nome, lst] of variaveis) {
+      // por mês (a água pode ter duas contas no mesmo mês, uma por hidrômetro): soma do mês; média dos 3 últimos meses pagos
+      const pagas = lst.filter((x) => x.pago && x.total > 0.004).sort((a, b) => a.vence.localeCompare(b.vence));
+      if (!pagas.length) continue;
+      const porMes = new Map(); for (const x of pagas) porMes.set(x.vence.slice(0, 7), (porMes.get(x.vence.slice(0, 7)) || 0) + x.total);
+      const ult3 = [...porMes.values()].slice(-3);
+      const media = Math.round(ult3.reduce((s, v) => s + v, 0) / ult3.length * 100) / 100, base = pagas[pagas.length - 1], dia = Number(base.vence.slice(8, 10));
+      for (let k = 1; k <= 13; k++) {
+        const m = this._finSomaMes(base.vence.slice(0, 7), k), ult = new Date(Number(m.slice(0, 4)), Number(m.slice(5, 7)), 0).getDate();
+        const vence = `${m}-${String(Math.min(dia, ult)).padStart(2, "0")}`;
+        if (vence < hoje || vence >= lim || tem.has(`${nome}|${m}`) || lst.some((x) => x.vence.slice(0, 7) === m)) continue;
+        tem.add(`${nome}|${m}`);
+        o.k += media; o.itens.push({ x: { ...base, id: `${base.id}~${m}`, vence, pago: null, previsto: true, media: true }, valor: media });
+      }
+      prox.delete(nome);  // não repete o valor da próxima: a média já cobre
+    }
+    // financiamento: as parcelas previstas da aba Financiamento (pela TR), mês a mês; as outras contas repetem o valor
+    const finD = this._c2FinDados();
+    for (const [nome, i] of prox) {
+      const f = i.x.fonte === "financiamento" && finD ? finD.find((y) => y.id === i.x.financiamento?.id) : null;
+      if (f) {
+        for (const q of f.parcelas || []) {
+          if (q.tipo === "paga" || q.vence <= i.x.vence || q.vence >= lim || tem.has(`${nome}|${q.vence.slice(0, 7)}`)) continue;
+          o.k += q.total; o.itens.push({ x: { ...i.x, id: `${i.x.id}~${q.vence.slice(0, 7)}`, vence: q.vence, previsto: true, referencia: `${q.n}/${i.x.de}` }, valor: q.total });
+        }
+        continue;
+      }
+      for (let k = 1; k < 12; k++) {
+        if (i.x.de && (i.x.parcela || 0) + k > i.x.de) break;
+        const m = this._finSomaMes(i.x.vence.slice(0, 7), k), dia = i.x.vence.slice(8, 10);
+        const ult = new Date(Number(m.slice(0, 4)), Number(m.slice(5, 7)), 0).getDate(), vence = `${m}-${String(Math.min(Number(dia), ult)).padStart(2, "0")}`;
+        if (vence >= lim || tem.has(`${nome}|${m}`)) continue;
+        o.k += i.valor; o.itens.push({ x: { ...i.x, id: `${i.x.id}~${m}`, vence, previsto: true }, valor: i.valor });
+      }
+    }
+    o.itens.sort((a, b) => a.x.vence.localeCompare(b.x.vence));
+    return { ...o, total: o.c + o.k };
+  }
+
+  // as parcelas previstas do financiamento (as mesmas da aba Financiamento); pede uma vez e redesenha quando chegam
+  _c2FinDados() {
+    if (this._c2Fin !== undefined) return this._c2Fin;
+    if (!this._c2FinPedido) {
+      this._c2FinPedido = true;
+      this._api({ acao: "financiamento" }).then((r) => { this._c2Fin = r?.financiamentos || []; }).catch(() => { this._c2Fin = null; })
+        .finally(() => { this._v3Parado = true; if (!this._ocupado?.()) this._render(); });
+    }
+    return null;
+  }
+
+  _c2Numeros() {
+    this._finEstado();
+    this._finGarantir();
+    if (!this._fFin) return null;
+    const g = this._c2Gastos(this._finFiltradas()), p = this._c2Pagamentos(this._finIntervalo()), a = this._c2APagar();
+    return { gastos: g, pagamentos: p, apagar: a, diferenca: g.total - p.total };
+  }
+
+  // ---------------------------------------------------------------- Resumo: a faixa de cima
+  // Gastos (pela data da compra) · Pagamentos (pela data em que o dinheiro saiu) · A pagar (próximos 30 dias, ou o
+  // período escolhido). Cada um com a barra fina nas mesmas cores; embaixo, a régua dos vencimentos do período.
+  _c2Heroi() {
+    this._c2PopRg = "";
+    const N = this._c2Numeros();
+    if (!N) return `<section class="v3-card v3-sk"><i class="v3-skb" style="width:40%;height:30px"></i></section>`;
+    const { gastos: g, pagamentos: p, apagar: a } = N, b = (v) => this._brl(v), modo = this._fModo, hoje = this._finHoje();
+    const mesHoje = hoje.slice(0, 7), atual = modo === "mes" && this._mes === mesHoje, futuro = modo === "mes" && this._mes > mesHoje;
+    const ate = atual ? " até hoje" : "", quando = modo === "mes" ? "" : modo === "ano" ? ` de ${this._fAno}` : " desde o início";
+    const P = { v: ["Pix/débito", "--c2-vista"], k: ["Contas fixas", "--c2-contas"], c: ["Cartão", "--c2-cartao"], s: ["Sem forma", "--c2-sem"] };
+    const fina = (o, ks, det) => `<div class="c2-fina${det ? " clic" : ""}"${det ? "" : ' aria-hidden="true"'}>${ks.filter((k) => o[k] > 0.004).map((k) => det ? `<button data-a="c2-det" data-k="${det}:${k}" title="${P[k][0]}: ${b(o[k])} · ver" style="flex:${o[k].toFixed(2)};background:var(${P[k][1]})"></button>` : `<u style="flex:${o[k].toFixed(2)};background:var(${P[k][1]})"></u>`).join("")}</div>`;
+    // A pagar no período escolhido (abre em 30 dias)
+    const hor = this._c2Hor || 30, fimH = hor === 365 ? this._c2Mais(hoje, 365) : this._c2Mais(hoje, hor);
+    const doH = futuro ? a.itens.filter((i) => i.x.vence.startsWith(this._mes)) : a.itens.filter((i) => i.x.vence <= fimH);
+    const hk = doH.filter((i) => i.x.tipo !== "fatura").reduce((s, i) => s + i.valor, 0), hf = doH.reduce((s, i) => s + i.valor, 0) - hk;
+    const sel = `<select class="c2-hor" data-c2hor aria-label="Período do A pagar">${[[30, "30 dias"], [60, "60 dias"], [90, "90 dias"], [365, "12 meses"]].map(([v, n]) => `<option value="${v}"${v === hor ? " selected" : ""}>${n}</option>`).join("")}</select>`;
+    const nmFut = C2_MESES[Number(this._mes.slice(5, 7)) - 1];
+    const blocoA = `<div>${futuro ? `<span class="c2-eb">A pagar em ${nmFut}</span>` : `<span class="c2-ebl"><span class="c2-eb">A pagar · próximos</span>${sel}</span>`}<span class="c2-v">${b(hk + hf)}</span>
+      <span class="c2-d">${doH.length} ${doH.length === 1 ? "vencimento" : "vencimentos"}${futuro ? "" : ` até ${fimH.slice(8, 10)}/${fimH.slice(5, 7)}`}${hor === 365 && !futuro ? " · inclui as parcelas do financiamento" : " · quando vence cada um, na régua abaixo"}</span>
+      ${fina({ k: hk, c: hf }, ["k", "c"])}<div class="c2-leg"><span><i style="background:var(--c2-contas)"></i>Contas fixas <b>${b(hk)}</b></span><span><i style="background:var(--c2-cartao)"></i>Faturas <b>${b(hf)}</b></span></div></div>`;
+    const regua = futuro ? this._c2Regua(doH, `${this._mes}-01`, `Vencimentos de ${nmFut}`, false, 30)
+      : (atual || modo !== "mes") ? this._c2Regua(doH, hoje, `Próximos ${hor === 365 ? "12 meses" : `${hor} dias`}`, true, hor) : "";
+    if (futuro) return `<section class="v3-card c2-heroi"><div class="c2-tres">
+        <div class="fora"><span class="c2-eb">Gastos</span><span class="c2-v">—</span><span class="c2-d">o mês ainda não começou</span></div>
+        <div class="fora"><span class="c2-eb">Pagamentos</span><span class="c2-v">—</span><span class="c2-d">nada saiu ainda</span></div>${blocoA}</div>${regua}</section>`;
+    const sk = this._c2Tend();
+    const naH = this._fFin.pagos_na_hora || [], nSem = this._v3Itens(this._finFiltradas().filter((l) => { if (l.c.conta) return false; const pgs = (l.c.pago_com || []).filter((pg) => pg.tipo && pg.valor > 0); return !pgs.length || pgs.some((pg) => pg.tipo !== "Crédito" && !naH.includes(pg.tipo)); })).length;
+    const semF = g.s > 0.004 ? `<button class="c2-sem" data-a="v3-lista" data-k="c-sem" aria-label="${nSem} compras sem forma de pagamento, ${b(g.s)}: corrigir"><i></i><span>${nSem} sem forma · ${b(g.s)} · <u>Corrigir</u></span></button>` : "";
+    const ant = p.antecip.length ? ` · inclui ${p.antecip.map((x) => `antecipação ${this._e(this._c2NomeCartao(x.x))} ${b(x.valor)} (${x.data.slice(8, 10)}/${x.data.slice(5, 7)})`).join(", ")}` : "";
+    const exp = !!this._c2Exp;
+    return `<section class="v3-card c2-heroi${exp ? "" : " recolhido"}" aria-label="Gastos, Pagamentos e A pagar"><div class="c2-tres">
+      <div><span class="c2-ebl"><span class="c2-eb" title="Pela data da compra. O cartão ${atual ? "deste mês" : "do período"} vai para as próximas faturas.">Gastos${ate}${quando}</span>${g.s > 0.004 ? `<button class="c2-alerta" data-a="c2-det" data-k="g:s" title="${nSem} compras sem forma de pagamento · ${b(g.s)} · toque para corrigir">⚠ ${nSem}</button>` : ""}</span><button class="c2-v c2-vbtn" data-a="c2-det" data-k="g" title="Ver o detalhe dos gastos">${b(g.total)}${sk ? `<em class="c2-tend ${sk.cls}" title="${sk.tit}">${sk.txt}</em>` : ""}</button>
+        <span class="c2-d">pela data da compra · o cartão ${atual ? "deste mês" : "do período"} vai para as próximas faturas</span>${fina(g, ["k", "v", "c", "s"], "g")}
+        <div class="c2-leg"><span><i style="background:var(--c2-contas)"></i>Contas fixas <b>${b(g.k)}</b></span><span><i style="background:var(--c2-vista)"></i>Pix/débito <b>${b(g.v)}</b></span>
+          <span title="compras no cartão neste período: vão para as próximas faturas"><i style="background:var(--c2-cartao)"></i>Cartão (${atual ? "deste mês" : "do período"}) <b>${b(g.c)}</b></span>${semF}</div></div>
+      <div><span class="c2-eb" title="Pela data em que o dinheiro saiu. As faturas são de compras anteriores.">Pagamentos${ate}${quando}</span><button class="c2-v c2-vbtn" data-a="c2-det" data-k="p" title="Ver o detalhe dos pagamentos">${b(p.total)}</button>
+        <span class="c2-d">pela data em que o dinheiro saiu · as faturas são de compras anteriores${ant}</span>${fina({ v: p.v, k: p.k, c: p.c }, ["k", "v", "c"], "p")}
+        <div class="c2-leg"><span><i style="background:var(--c2-contas)"></i>Contas fixas <b>${b(p.k)}</b></span><span><i style="background:var(--c2-vista)"></i>Pix/débito <b>${b(p.v)}</b></span>
+          <span title="faturas que venceram e foram pagas (e antecipações): compras dos meses anteriores"><i style="background:var(--c2-cartao)"></i>Faturas (compras anteriores) <b>${b(p.c)}</b></span></div></div>
+      ${blocoA}</div>${modo === "ano" ? this._c2DestaquesAno(g) : ""}<button class="c2-exp" data-a="c2-exp" aria-expanded="${exp}">${exp ? "Menos detalhes ▴" : "Detalhes ▾"}</button>${regua}</section>`;
+  }
+
+  _c2Montar({ alerta, heroi, cal, cartoes, onde, mes, pagos, listaPop }) {
+    // enquanto as faturas e contas não chegam, nada de números pela metade: o esqueleto da tela, nas mesmas alturas
+    if (!this._fFin) {
+      const sk = (h, cls = "") => `<section class="v3-card v3-sk ${cls}" style="min-height:${h}px"><i class="v3-skb" style="width:30%;height:16px"></i><i class="v3-skb" style="width:55%;height:28px;margin-top:14px"></i><i class="v3-skb" style="width:100%;height:12px;margin-top:22px"></i><i class="v3-skb" style="width:80%;height:12px;margin-top:10px"></i></section>`;
+      if (!this._v2Largo) return `<div class="v3-resumo c2-res">${sk(380)}${sk(420)}${sk(420)}${sk(300)}${sk(220)}</div>`;
+      return `<div class="v3-resumo larga c2-res">${sk(330)}${sk(360)}<div class="c2-lin">${sk(466)}${sk(466)}</div>${sk(240)}</div>`;
+    }
+    const ano = this._fModo !== "mes";
+    if (!this._v2Largo) return `<div class="v3-resumo c2-res">${alerta}${heroi}${cartoes}${cal}${onde}${ano ? pagos : mes}${listaPop}${this._c2PopRg || ""}${this._c2DetPop()}</div>`;
+    return `<div class="v3-resumo larga c2-res">${alerta}${heroi}${cartoes}<div class="c2-lin">${cal}${onde}</div>${ano ? pagos : mes}${listaPop}${this._c2PopRg || ""}${this._c2DetPop()}</div>`;
+  }
+
+
+  // ancora a tela no quadro que está à vista (o primeiro abaixo da barra de cima); se o toque foi dentro de um quadro, nele
+  _c2AncorarVisivel(el) {
+    const raiz = this.shadowRoot; if (!raiz || this._v2Aba !== "inicio") return;
+    const QS = ".c2-heroi,.c2-cc,.c2-cal,.c2-onde,.c2-mm", topo = raiz.querySelector(".v3-topo")?.getBoundingClientRect().bottom || 0;
+    let q = el?.closest?.(QS);
+    if (!q) q = [...raiz.querySelectorAll(QS)].find((b) => b.getBoundingClientRect().bottom > topo + 24);
+    if (!q) return;
+    this._v3Parado = true;
+    this._c2Ancora = { sel: "." + [...q.classList].find((c) => /^c2-(heroi|cc|cal|onde|mm)$/.test(c)), top: q.getBoundingClientRect().top, em: Date.now() };
+  }
+
+  // ---------------------------------------------------------------- janela "Detalhe do mês"
+  // A mesma para a faixa de cima (tocar no valor ou num pedaço da barra) e para o Mês a mês (2º toque no mês escolhido).
+  // Gastos (pela data da compra) ou Pagamentos (pela data em que o dinheiro saiu); abas por parte; filtro de pessoa.
+  _c2DetDados(modo, mes, quem) {
+    const F = this._fFin, naH = F.pagos_na_hora || [], ini = `${mes}-01`, fim = `${this._finSomaMes(mes, 1)}-01`, hoje = this._finHoje();
+    const daP = (q) => quem === "Todos" || q === quem, out = { k: [], v: [], c: [], s: [], f: [] };
+    if (mes > hoje.slice(0, 7)) {  // mês que vem: o que já vai sair
+      for (const i of this._c2APagar().itens) if (i.x.vence.startsWith(mes) && (i.x.tipo === "fatura" || daP(i.x.quem))) out[i.x.tipo === "fatura" ? "f" : "k"].push({ tipo: "obr", x: i.x, valor: i.valor, data: i.x.vence });
+      return out;
+    }
+    if (modo === "g") {
+      const lst = this._finLinhas().filter((l) => String(l.c.emissao).slice(0, 7) === mes && daP(l.c.quem));
+      for (const it of this._v3Itens(lst)) {
+        if (it.c.conta) { out.k.push({ tipo: "obr", x: it.c.conta, valor: it.v, data: String(it.c.emissao).slice(0, 10) }); continue; }
+        const pgs = (it.c.pago_com || []).filter((pg) => pg.tipo && pg.valor > 0).sort((a, b) => b.valor - a.valor), pg = pgs[0];
+        const k = !pg ? "s" : pg.tipo === "Crédito" ? "c" : naH.includes(pg.tipo) ? "v" : "s";
+        out[k].push({ tipo: "compra", it, valor: it.v, data: String(it.c.emissao).slice(0, 10) });
+      }
+      return out;
+    }
+    // pagamentos
+    for (const c of this._compras()) {
+      const d = String(c.emissao || "").slice(0, 10);
+      if (d < ini || d >= fim || d < F.marco || !daP(c.quem)) continue;
+      const v = (c.pago_com || []).filter((pg) => naH.includes(pg.tipo)).reduce((s, pg) => s + (pg.valor || 0), 0);
+      if (v > 0.004) out.v.push({ tipo: "compra", it: { c, v, area: c.categoria }, valor: v, data: d });
+    }
+    for (const x of this._finObrigacoes()) {
+      if (x.tipo === "fatura") {
+        if (!x.pago || x.vence < ini || x.vence >= fim) continue;
+        const v = this._c2ParteFat(x, quem);
+        if (v > 0.004) out.f.push({ tipo: "obr", x, valor: v, data: x.vence });
+      } else {
+        const d = String(x.pago?.em || "").slice(0, 10);
+        if (x.pago && d >= ini && d < fim && daP(x.quem)) out.k.push({ tipo: "obr", x, valor: x.total, data: d });
+      }
+    }
+    if (quem === "Todos") for (const x of F.faturas || []) for (const a of x.antecipacoes_banco || x.antecipacoes || []) {
+      const d = String(a.data || "").slice(0, 10);
+      if (a.valor > 0.004 && d >= ini && d < fim) out.f.push({ tipo: "ant", x, valor: a.valor, data: d });
+    }
+    return out;
+  }
+
+  _c2DetPop() {
+    const D = this._c2Det;
+    if (!D) return "";
+    const futuro = D.mes > this._finHoje().slice(0, 7), modo = futuro ? "p" : D.modo, dados = this._c2DetDados(modo, D.mes, D.quem);
+    const abas = modo === "g" ? [["k", "Contas fixas", "--c2-contas"], ["v", "Pix/débito", "--c2-vista"], ["c", "Cartão", "--c2-cartao"], ["s", "Sem forma", "--c2-sem"]]
+      : futuro ? [["k", "Contas fixas", "--c2-contas"], ["f", "Faturas", "--c2-cartao"]] : [["k", "Contas fixas", "--c2-contas"], ["v", "Pix/débito", "--c2-vista"], ["f", "Faturas", "--c2-cartao"]];
+    const soma = (a) => dados[a].reduce((s, i) => s + i.valor, 0), tot = abas.reduce((s, [a]) => s + soma(a), 0);
+    let aba = abas.some(([a]) => a === D.aba) ? D.aba : (D.aba === "c" ? "f" : abas.find(([a]) => soma(a) > 0.004)?.[0] || abas[0][0]);
+    const nome = C2_MESES[Number(D.mes.slice(5, 7)) - 1], Nome = nome.charAt(0).toUpperCase() + nome.slice(1), b = (v) => this._brl(v), dm = (s) => `${s.slice(8, 10)}/${s.slice(5, 7)}`;
+    const pessoas = ["Todos", ...new Set([...(this._fFin?.pessoas || []).map((x) => x.nome || x), ...this._compras().map((c) => c.quem)].filter(Boolean))].slice(0, 6);
+    const idx = this._v3Faturas();
+    const linha = (i) => {
+      if (i.tipo === "compra") return this._v3Linha(i.it, idx);
+      const x = i.x, fat = x.tipo === "fatura", nm = fat ? `${i.tipo === "ant" ? "Antecipação" : "Fatura"} ${this._c2NomeCartao(x)}` : x.nome;
+      const sub = i.tipo === "ant" ? `abate a fatura que vence ${dm(x.vence)}` : fat ? `${x.fecha ? `fechou ${dm(x.fecha)} · ` : ""}vence ${dm(x.vence)}${x.banco ? " · bate com o banco" : ""}` : `${x.fonte_txt || "conta"}${x.referencia ? ` · ${x.referencia}` : ""}`;
+      const st = x.previsto ? (x.media ? "previsto · média" : "previsto") : x.pago || i.tipo === "ant" ? "paga" : "a pagar";
+      const ac = x.previsto ? "" : ` data-a="f-conta" data-k="${this._e(x.id)}"`;
+      return `<${ac ? "button" : "div"} class="c2-dl2"${ac}><span class="c2-dlt">${this._e(nm)}</span><span class="c2-dls">${this._e(sub)}</span><span class="c2-dlv"><b>${b(i.valor)}</b><em class="${x.pago || i.tipo === "ant" ? "ok" : ""}">${st}</em></span></${ac ? "button" : "div"}>`;
+    };
+    const itens = [...dados[aba]].sort((a, c) => c.data.localeCompare(a.data)), dias = [...new Set(itens.map((i) => i.data))];
+    const lista = itens.length ? dias.map((d) => `<div class="c2-ddia">${Number(d.slice(8, 10))} de ${C2_MESES[Number(d.slice(5, 7)) - 1]}</div>${itens.filter((i) => i.data === d).map(linha).join("")}`).join("")
+      : `<div class="v3-vazio">Nada nesta parte${D.quem !== "Todos" ? ` para ${this._e(D.quem)}` : ""}.</div>`;
+    return `<div class="v3-pop c2-detp" role="dialog" aria-modal="true" aria-label="Detalhe de ${nome}"><div class="v3-pop-f" data-a="c2-det-fechar"></div>
+      <div class="v3-pop-c"><div class="v3-pop-h"><span><small class="c2-eb">Detalhe do mês · ${futuro ? "o que já vai sair" : modo === "g" ? "pela data da compra" : "pela data em que o dinheiro saiu"}</small><b>${Nome} · ${futuro ? "A pagar" : modo === "g" ? "Gastos" : "Pagamentos"}</b></span>
+        <button class="v3-ib" data-a="c2-det-fechar" aria-label="Fechar">✕</button></div>
+        <div class="c2-dtop"><span class="c2-v">${b(tot)}</span>${futuro ? "" : `<span class="c2-vis">${pessoas.map((q) => `<button data-a="c2-det-quem" data-k="${this._e(q)}" aria-pressed="${D.quem === q}">${this._e(q)}</button>`).join("")}</span>`}</div>
+        <div class="c2-dabas" role="tablist">${abas.map(([a, n, c]) => `<button class="c2-daba" role="tab" data-a="c2-det-aba" data-k="${a}" aria-selected="${aba === a}"><small><i style="background:var(${c})"></i>${n}</small><b>${b(soma(a))}</b></button>`).join("")}</div>
+        <div class="v3-pop-l c2-dlist">${lista}</div></div></div>`;
+  }
+
+  // ---------------------------------------------------------------- aba A pagar (olha para frente)
+  // Atrasadas em destaque; o total do período (30/90 dias, 12 meses) com "cabe no seu padrão?"; o que vence em 30 dias por
+  // semana; o comprometido mês a mês (e quando termina cada parcelamento); parcelamentos em andamento; por cartão; e o que
+  // já existia (cartão com Ver fatura/Antecipei, contas da casa, assinaturas, histórico).
+  _c2MediaPag() {
+    const mesHoje = this._finHoje().slice(0, 7), ms = Array.from({ length: 11 }, (_, i) => this._finSomaMes(mesHoje, -(i + 1)));
+    const v = ms.map((m) => this._c2Pagamentos([`${m}-01`, `${this._finSomaMes(m, 1)}-01`]).total).filter((x) => x > 0.004);
+    return v.length ? v.reduce((s, x) => s + x, 0) / v.length : 0;
+  }
+
+  _c2Parcelamentos() {
+    const F = this._fFin, hoje = F.hoje, g = new Map();
+    for (const x of F.faturas || []) {
+      if (x.pago) continue;
+      for (const i of x.itens || []) {
+        if (!(i.de > 1) || !(i.valor > 0)) continue;
+        if (this._fQuem !== "Todos" && i.quem !== this._fQuem) continue;
+        const k = `${i.compra || i.loja}|${i.pg ?? ""}|${x.cartao}`, o = g.get(k) || { loja: i.loja, cartao: x.cartao, de: i.de, prox: 99, falta: 0, fim: "", valor: i.valor, quem: i.quem, data: i.data || "" };
+        o.prox = Math.min(o.prox, i.parcela || 99); o.falta += i.valor; if (x.vence > o.fim) o.fim = x.vence; g.set(k, o);
+      }
+    }
+    return [...g.values()].filter((o) => o.falta > 0.004 && o.fim >= hoje).sort((a, b) => a.fim.localeCompare(b.fim));
+  }
+
+  // A pagar olha de hoje para frente: no lugar do mês, o período (30/60/90 dias, 12 meses), no mesmo lugar do cabeçalho
+  _v3Topo() {
+    const h = super._v3Topo();
+    if (this._v2Aba !== "contas") return h;
+    const tp = document.createElement("template"); tp.innerHTML = h;
+    const per = tp.content.querySelector(".v3-perg");
+    if (per) {
+      const hor = [30, 60, 90, 365].includes(this._c2HorP) ? this._c2HorP : 30, cel = !this._v2Largo;
+      per.innerHTML = `<div class="v3-seg c2-horseg" role="group" aria-label="Período: de hoje para frente">${[[30, "30 dias", "30d"], [60, "60 dias", "60d"], [90, "90 dias", "90d"], [365, "12 meses", "12m"]]
+        .map(([v, n, c]) => `<button class="${v === hor ? "on" : ""}" aria-pressed="${v === hor}" data-a="c2-hor" data-k="${v}" aria-label="Próximos ${n}">${cel ? c : n}</button>`).join("")}</div>`;
+    }
+    return tp.innerHTML;
+  }
+
+  _v3Pagar() {
+    this._finEstado();
+    this._finGarantir();
+    const F = this._fFin;
+    if (!F) return `<section class="v3-card v3-sk" style="min-height:300px"><i class="v3-skb" style="width:40%;height:28px"></i></section>`;
+    if (!this._fFatCache && !this._v3FatPedido) { this._v3FatPedido = true; this._finFatCarregar(); }
+    const hoje = F.hoje, b = (v) => this._brl(v), dm = (s) => `${s.slice(8, 10)}/${s.slice(5, 7)}`, nmM = (m) => C2_MESES[Number(m.slice(5, 7)) - 1].slice(0, 3);
+    const todos = this._finObrigacoes().filter((x) => x.tipo === "fatura" || this._finDoFiltro(x));
+    const atrasadas = todos.filter((x) => !x.pago && !(x.a_pagar != null && x.a_pagar <= 0.004) && x.vence < hoje && (x.tipo !== "fatura" || this._c2ParteFat(x, this._fQuem) > 0.004)).sort((a, c) => a.vence.localeCompare(c.vence));
+    const A = this._c2APagar(), tipoDe = (x) => x.tipo === "fatura" ? "f" : x.fonte === "financiamento" ? "n" : "k";
+    const COR = { n: "--c2-fin", k: "--c2-contas", f: "--c2-cartao" }, NOME = { n: "Financiamento", k: "Contas fixas", f: "Faturas e parcelas" };
+    // 1. atrasadas
+    const atr = atrasadas.length ? `<div class="c2p-atr" role="alert"><span>⚠ ${atrasadas.length === 1 ? `<b>${this._e(this._v3NomeObr(atrasadas[0]))} venceu em ${dm(atrasadas[0].vence)}</b> · ${b(atrasadas[0].a_pagar ?? atrasadas[0].total)} · ainda não marcada como paga`
+      : `<b>${atrasadas.length} contas vencidas</b> · ${b(atrasadas.reduce((s, x) => s + (x.a_pagar ?? x.total), 0))} · ainda não marcadas como pagas`}</span>
+      <span class="c2p-atrb">${atrasadas.length === 1 ? `<button class="c2p-bt" data-a="f-conta" data-k="${this._e(atrasadas[0].id)}">Ver</button><button class="c2p-bt pri" data-a="f-pagar" data-k="${this._e(atrasadas[0].id)}">Paguei</button>` : ""}</span></div>
+      ${atrasadas.length > 1 ? `<section class="v3-card"><div class="v3-hd"><h2>Vencidas</h2></div>${atrasadas.map((x) => this._v3LinhaPg(x, hoje)).join("")}</section>` : ""}` : "";
+    // 2. total do período + cabe no padrão
+    const hor = [30, 60, 90, 365].includes(this._c2HorP) ? this._c2HorP : 30, HL = hor === 365 ? "12 meses" : `${hor} dias`, fimH = this._c2Mais(hoje, hor), noH = A.itens.filter((i) => i.x.vence <= fimH);
+    const som = { n: 0, k: 0, f: 0 }; for (const i of noH) som[tipoDe(i.x)] += i.valor;
+    const tot = som.n + som.k + som.f;
+    const sel = `<select class="c2-hor" data-c2horp aria-label="Período">${[[30, "30 dias"], [60, "60 dias"], [90, "90 dias"], [365, "12 meses"]].map(([v, n]) => `<option value="${v}"${v === hor ? " selected" : ""}>${n}</option>`).join("")}</select>`;
+    const mesProx = this._finSomaMes(hoje.slice(0, 7), 1), noProx = A.itens.filter((i) => i.x.vence.startsWith(mesProx)).reduce((s, i) => s + i.valor, 0), media = this._c2MediaPag();
+    const folga = media - noProx;
+    const cabe = media ? `<div class="c2p-cabe" title="Pode crescer com as compras até os cartões fecharem."><span class="c2-eb">Cabe no seu padrão?</span>
+      <div><span>${C2_MESES[Number(mesProx.slice(5, 7)) - 1].replace(/^./, (c) => c.toUpperCase())} já tem</span><b>${b(noProx)}</b></div>
+      <div><span>Sua média de pagamentos</span><b>${b(media)}</b></div>
+      <div><span>${folga >= 0 ? "Folga" : "Acima da média"}</span><b class="${folga >= 0 ? "ok" : "ac"}">${b(Math.abs(folga))}</b></div></div>` : "";
+    const totS = `<section class="v3-card"><div class="c2p-tot"><div class="c2p-totl"><span class="c2-ebl"><span class="c2-eb">A pagar · próximos ${HL}</span></span>
+      <span class="c2-v">${b(tot)}</span><span class="c2-d">${noH.length} vencimentos até ${dm(fimH)}${hor > 30 ? " · luz, água e TR são previsões" : ""}</span>
+      <div class="c2p-barra"><div class="c2-fina">${["n", "k", "f"].filter((k) => som[k] > 0.004).map((k) => `<u style="flex:${som[k].toFixed(2)};background:var(${COR[k]})"></u>`).join("")}</div>
+      <div class="c2-leg">${["n", "k", "f"].map((k) => `<span><i style="background:var(${COR[k]})"></i>${NOME[k]} <b>${b(som[k])}</b></span>`).join("")}</div></div></div>${cabe}</div>`;
+    // 3. o que vence no período escolhido (o mesmo seletor do total): 30 dias por semana, 60/90 por mês; duas colunas
+    const fimSem = (() => { const d = new Date(hoje + "T12:00"); d.setDate(d.getDate() + ((7 - d.getDay()) % 7)); return `${this._mesDe(d)}-${String(d.getDate()).padStart(2, "0")}`; })(), fimSem2 = this._c2Mais(fimSem, 7);
+    const MESL = (m) => `${C2_MESES[Number(m.slice(5, 7)) - 1].replace(/^./, (c) => c.toUpperCase())}${m.slice(0, 4) !== hoje.slice(0, 4) ? ` de ${m.slice(0, 4)}` : ""}`;
+    const gruposV = hor === 30 ? [["Esta semana", (v) => v <= fimSem], ["Semana que vem", (v) => v > fimSem && v <= fimSem2], ["Daqui a 2 a 4 semanas", (v) => v > fimSem2]]
+      : [...new Set(noH.map((i) => i.x.vence.slice(0, 7)))].sort().map((m) => [MESL(m), (v) => v.startsWith(m)]);
+    const lin = (i) => {
+      const x = i.x, tp = tipoDe(x), d = new Date(x.vence + "T12:00"), aberta = x.tipo === "fatura" && x.fecha && x.fecha >= hoje;
+      const nome = x.tipo === "fatura" ? `Fatura ${this._c2NomeCartao(x)}` : x.nome;
+      const sub = x.previsto ? `<em class="c2p-prev">${x.media ? "previsto · média" : "previsto"}</em>` : x.tipo === "fatura" ? (aberta ? `aberta · fecha ${dm(x.fecha)}${x.antecipado ? " · já descontada a antecipação" : ""}` : `fechou ${dm(x.fecha || x.vence)}`) : this._e(x.fonte_txt || "");
+      const acao = x.previsto ? "" : aberta ? `<button class="c2p-link" data-a="c2-antecipar" data-k="${this._e(x.cartao)}" title="Pagou parte desta fatura antes de ela fechar? Registre aqui">Antecipar…</button>` : `<button class="c2p-bt pri" data-a="f-pagar" data-k="${this._e(x.id)}">Paguei</button>`;
+      return `<div class="c2p-vl"><span class="c2p-dt"><b>${d.getDate()}</b><small>${C2_MESES[d.getMonth()].slice(0, 3)}</small></span>
+        <${x.previsto ? "span" : `button data-a="f-conta" data-k="${this._e(x.id)}"`} class="c2p-vn"><span class="c2p-vt"><i style="background:var(${COR[tp]})"></i>${this._e(nome)}</span><span class="c2-d">${sub}</span></${x.previsto ? "span" : "button"}>
+        <span class="c2p-va"><b>${b(i.valor)}</b>${acao}</span></div>`;
+    };
+    const vence = `<div class="c2p-vlista"><div class="c2p-ph"><h3>Vence nos próximos ${HL}</h3><span class="c2-d">toque num item para ver os detalhes</span></div>
+      ${noH.length ? gruposV.map(([n, f]) => { const l = noH.filter((i) => f(i.x.vence)).sort((a, c) => a.x.vence.localeCompare(c.x.vence)); return l.length ? `<div class="c2p-mes"><div class="c2p-mesh"><span><b>${n}</b></span><span><b>${b(l.reduce((s, i) => s + i.valor, 0))}</b></span></div><div class="c2p-col2">${l.map(lin).join("")}</div></div>` : ""; }).join("")
+        : `<div class="v3-vazio">Nada vencendo nos próximos ${HL}.</div>`}</div></section>`;
+    // 4. já comprometido mês a mês (próximos 12 meses) + quando termina cada parcelamento
+    const parc = this._c2Parcelamentos(), meses = Array.from({ length: 12 }, (_, i) => this._finSomaMes(hoje.slice(0, 7), i + 1));
+    const gSel = this._c2PcSel || null, doG = (i) => !gSel || (i.x.tipo === "fatura" && i.x.cartao === gSel);  // com um cartão escolhido, só as faturas dele
+    const porM = meses.map((m) => { const o = { m, n: 0, k: 0, f: 0 }; for (const i of A.itens) if (i.x.vence.startsWith(m) && doG(i)) o[tipoDe(i.x)] += i.valor; o.t = o.n + o.k + o.f; o.fim = parc.filter((q) => q.fim.startsWith(m) && (!gSel || q.cartao === gSel)).map((q) => q.loja); return o; });
+    const maior = Math.max(1, gSel ? 0 : media, ...porM.map((o) => o.t)), passo = maior > 20000 ? 10000 : maior > 6000 ? 5000 : maior > 2400 ? 1000 : 500, topo = Math.ceil(maior * 1.12 / passo) * passo, y = (v) => (100 - v / topo * 100).toFixed(2);
+    const marcas = []; for (let v = 0; v <= topo; v += passo) marcas.push(v);
+    const mil = (v) => `${(v / 1000).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} mil`;
+    const mm = `<section class="v3-card c2-mm"><div class="v3-hd"><h2>Já comprometido, mês a mês${gSel ? ` <span class="c2p-chipf">${this._e(this._c2NomeCartao({ cartao: gSel }))}<button data-a="c2-pcsel" data-k="" aria-label="Mostrar a casa toda">×</button></span>` : ""}</h2><span class="c2-d">toque num mês para ver o que sai · <em class="c2p-selo">✓ 10</em> = terminam 10 parcelamentos</span></div>
+      <div class="c2-mrol"><div class="c2-mmg2 c2p-mmg"><div class="c2-meixo">${marcas.map((v) => `<span class="c2-my" style="top:${y(v)}%">${v ? `${(v / 1000).toLocaleString("pt-BR")} mil` : "0"}</span>`).join("")}</div>
+      <div class="c2-mcols c2p-cols"><div class="c2-marea">${marcas.map((v) => `<i class="c2-mgl" style="top:${y(v)}%"></i>`).join("")}${media && !gSel ? `<i class="c2-mmed" style="top:${y(media)}%"></i><span class="c2-mmedt" style="top:${y(media)}%">média ${mil(media)}</span>` : ""}</div>
+      ${porM.map((o) => `<div class="c2-mmc c2p-mc" role="button" tabindex="0" data-a="c2-pmes" data-k="${o.m}" aria-haspopup="dialog" title="${C2_MESES[Number(o.m.slice(5, 7)) - 1]}: ${b(o.t)} · financiamento ${b(o.n)} · contas ${b(o.k)} · faturas e parcelas ${b(o.f)}${o.fim.length ? ` · termina: ${o.fim.join(", ")}` : ""}">
+        <span class="c2-mmb"><span class="c2-mmv${media && o.t > media * 1.1 ? " acima" : ""}" style="bottom:${(o.t / topo * 100).toFixed(2)}%">${o.t > 0.004 ? (o.t < 1000 ? Math.round(o.t).toLocaleString("pt-BR") : mil(o.t)) : ""}</span><span class="c2-pil" style="height:${(o.t / topo * 100).toFixed(2)}%"><u style="flex:${o.f.toFixed(2)};background:var(--c2-cartao)"></u><u style="flex:${o.k.toFixed(2)};background:var(--c2-contas)"></u><u style="flex:${o.n.toFixed(2)};background:var(--c2-fin)"></u></span></span>
+        <small>${nmM(o.m)}${o.fim.length ? `<em class="c2p-selo" title="Terminam: ${this._e(o.fim.join(", "))}">✓ ${o.fim.length}</em>` : ""}</small></div>`).join("")}</div></div></div>
+      <div class="c2-mml">${porM.some((o) => o.n > 0.004) ? `<span><i style="background:var(--c2-fin)"></i>Financiamento</span>` : ""}${porM.some((o) => o.k > 0.004) ? `<span><i style="background:var(--c2-contas)"></i>Contas fixas</span>` : ""}${porM.some((o) => o.f > 0.004) ? `<span><i style="background:var(--c2-cartao)"></i>Faturas e parcelas</span>` : ""}${gSel ? "" : `<span><i class="med"></i>média do que você paga</span>`}</div></section>`;
+    // 5. por cartão: a fatura atual + as que já têm parcelas; tocar num cartão filtra os parcelamentos
+    const cred = (F.cartoes || []).filter((k) => k.credito !== false && k.ativo !== false);
+    const pf = (x) => this._c2ParteFat(x, this._fQuem);
+    const pc = cred.map((k) => { const l = (F.faturas || []).filter((x) => x.cartao === k.id && !x.pago && x.vence >= hoje).sort((a, c) => a.vence.localeCompare(c.vence)); const at = l[0] ? pf(l[0]) : 0, fut = l.slice(1).reduce((s, x) => s + pf(x), 0); return { k, x: l[0], at, fut }; }).filter((o) => o.at + o.fut > 0.004);
+    if (this._c2PcSel && !pc.some((o) => o.k.id === this._c2PcSel)) this._c2PcSel = null;
+    const pcSel = this._c2PcSel;
+    let noCart = "valor"; try { noCart = localStorage.getItem("cf2-nocartao") || "valor"; } catch (e) { /* sem storage */ }
+    const face = (o) => {  // no desenho: o total comprometido ou o final do cartão (escolha do usuário, guardada no navegador)
+      const tp = document.createElement("template"); tp.innerHTML = this._finCartaoFace(o.k, o.x ? { ...o.x, total: o.at + o.fut } : o.x);
+      const fc = tp.content.querySelector(".fcface");  // o desenho é só imagem aqui: quem recebe o toque é o cartão inteiro
+      if (fc) { fc.removeAttribute("data-a"); fc.removeAttribute("data-k"); fc.setAttribute("tabindex", "-1"); fc.setAttribute("aria-hidden", "true"); }
+      if (noCart !== "valor") {
+        const fin = Object.entries(o.k.finais || {}).find(([, v]) => !v.parado)?.[0] || o.k.final || "";
+        const inf = tp.content.querySelector(".v3f-info"); if (inf) inf.innerHTML = `<small>final</small><b>•••• ${this._e(String(fin).slice(-4))}</b>`;
+      }
+      return tp.innerHTML;
+    };
+    const opc = `<span class="c2p-opc" role="group" aria-label="No desenho do cartão">${[["valor", "Valor"], ["final", "Final"]].map(([v, n]) => `<button data-a="c2-nocart" data-k="${v}" aria-pressed="${noCart === v}">${n}</button>`).join("")}</span>`;
+    // 6. popup do cartão: os números, quanto já cai em cada fatura (gráfico com escala e valores) e os parcelamentos por mês
+    let parcS = "";
+    const oPop = this._c2PcPop && pcSel ? pc.find((o) => o.k.id === pcSel) : null;
+    if (oPop) {
+      const parcF = parc.filter((q) => q.cartao === pcSel).sort((a, c) => a.fim.slice(0, 7).localeCompare(c.fim.slice(0, 7)) || a.data.localeCompare(c.data));
+      const gruposP = []; for (const q of parcF) { const m = q.fim.slice(0, 7), g = gruposP[gruposP.length - 1]; if (g && g.m === m) g.l.push(q); else gruposP.push({ m, l: [q] }); }
+      const dChip = (d) => d ? `<span class="c2p-pdt"><b>${Number(d.slice(8, 10))}</b><small>${C2_MESES[Number(d.slice(5, 7)) - 1].slice(0, 3)}</small></span>` : `<span class="c2p-pdt"></span>`;
+      const fm = [hoje.slice(0, 7), ...meses].map((m) => [m, (F.faturas || []).filter((x) => x.cartao === pcSel && !x.pago && x.vence >= hoje && x.vence.startsWith(m)).reduce((s, x) => s + pf(x), 0)]);
+      while (fm.length > 6 && fm[fm.length - 1][1] < 0.005) fm.pop();
+      const mxF = Math.max(1, ...fm.map(([, v]) => v)), pF = mxF > 6000 ? 2000 : mxF > 2400 ? 1000 : mxF > 1200 ? 500 : mxF > 500 ? 250 : 100, tF = Math.ceil(mxF * 1.15 / pF) * pF, yF = (v) => (100 - v / tF * 100).toFixed(2);
+      const mkF = []; for (let v = 0; v <= tF; v += pF) mkF.push(v);
+      const curto = (v) => v >= 1000 ? `${(v / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} mil` : Math.round(v).toLocaleString("pt-BR");
+      const grafF = `<span class="c2-eb">Quanto já cai em cada fatura</span><div class="c2p-fg"><div class="c2p-fge">${mkF.map((v) => `<span style="top:${yF(v)}%">${v ? curto(v) : "0"}</span>`).join("")}</div>
+        <div class="c2p-fgc" style="grid-template-columns:repeat(${fm.length},minmax(0,1fr))"><div class="c2p-fga">${mkF.map((v) => `<i style="top:${yF(v)}%"></i>`).join("")}</div>
+        ${fm.map(([m, v]) => `<div class="c2p-fgb" title="${nmM(m)}/${m.slice(2, 4)}: ${b(v)}"><span class="c2p-fgr"><span class="c2p-fgv" style="bottom:${(v / tF * 100).toFixed(2)}%">${v > 0.004 ? (this._v2Largo ? v.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : curto(v)) : ""}</span><u style="height:${(v / tF * 100).toFixed(2)}%"></u></span><small>${nmM(m)}</small></div>`).join("")}</div></div>`;
+      const lista = parcF.length ? gruposP.map((g) => `<div class="c2p-mes"><div class="c2p-mesh"><span><b>${nmM(g.m)}/${g.m.slice(2, 4)}</b> · ${g.l.length === 1 ? "termina 1" : `terminam ${g.l.length}`}</span><span>a fatura cai <b>${b(g.l.reduce((s, q) => s + q.valor, 0))}</b> por mês depois disso</span></div>
+          <div class="c2p-col2">${g.l.map((q) => `<div class="c2p-pl">${dChip(q.data)}<span class="c2p-plt">${this._e(q.loja || "Compra")}</span><span class="c2-d c2p-pls">${q.prox}/${q.de} · ${b(q.valor)} por mês</span><span class="c2p-plr"><b>falta ${b(q.falta)}</b></span></div>`).join("")}</div></div>`).join("")
+        : `<div class="v3-vazio">Nenhum parcelamento neste cartão.</div>`;
+      const nomeC = this._finNomeCartao(oPop.k);
+      parcS = `<div class="v3-pop c2-detp c2p-cpop" role="dialog" aria-modal="true" aria-label="${this._e(nomeC)}"><div class="v3-pop-f" data-a="c2-pcfechar"></div>
+        <div class="v3-pop-c"><div class="v3-pop-h"><span class="c2p-cpoph"><span class="c2p-mini">${face(oPop)}</span><span><b>${this._e(nomeC)}</b><small class="c2-d">${parcF.length} ${parcF.length === 1 ? "parcelamento" : "parcelamentos"} em andamento</small></span></span><button class="v3-ib" data-a="c2-pcfechar" aria-label="Fechar">✕</button></div>
+        <div class="v3-pop-l c2p-cpopc"><div class="c2p-kpis"><div><small>Fatura atual${oPop.x ? ` · vence ${dm(oPop.x.vence)}` : ""}</small><b>${b(oPop.at)}</b></div><div><small>Próximas faturas</small><b>${b(oPop.fut)}</b></div><div><small>Total comprometido</small><b>${b(oPop.at + oPop.fut)}</b></div></div>
+        ${grafF}${lista}</div></div></div>`;
+    }
+    // popup do mês do gráfico: o que já vai sair naquele mês (do cartão escolhido, se houver) e o que termina nele
+    let mesPop = "";
+    if (this._c2PMes) {
+      const m = this._c2PMes, its = A.itens.filter((i) => i.x.vence.startsWith(m) && doG(i)).sort((a, c) => a.x.vence.localeCompare(c.x.vence));
+      const fim = parc.filter((q) => q.fim.startsWith(m) && (!gSel || q.cartao === gSel)).sort((a, c) => a.data.localeCompare(c.data));
+      const dChip2 = (d) => `<span class="c2p-pdt"><b>${Number(d.slice(8, 10))}</b><small>${C2_MESES[Number(d.slice(5, 7)) - 1].slice(0, 3)}</small></span>`;
+      const Nm = C2_MESES[Number(m.slice(5, 7)) - 1].replace(/^./, (c) => c.toUpperCase());
+      mesPop = `<div class="v3-pop c2-detp c2p-cpop" role="dialog" aria-modal="true" aria-label="${Nm}"><div class="v3-pop-f" data-a="c2-pmes-fechar"></div>
+        <div class="v3-pop-c"><div class="v3-pop-h"><span><small class="c2-eb">Já comprometido · o que já vai sair</small><b>${Nm} de ${m.slice(0, 4)}${gSel ? ` · ${this._e(this._c2NomeCartao({ cartao: gSel }))}` : ""} · ${b(its.reduce((s, i) => s + i.valor, 0))}</b></span><button class="v3-ib" data-a="c2-pmes-fechar" aria-label="Fechar">✕</button></div>
+        <div class="v3-pop-l c2p-cpopc"><div class="c2p-col2">${its.map((i) => { const x = i.x, tp = tipoDe(x); return `<div class="c2p-pl">${dChip2(x.vence)}<span class="c2p-plt"><i style="background:var(${COR[tp]})"></i>${this._e(x.tipo === "fatura" ? `Fatura ${this._c2NomeCartao(x)}` : x.nome)}</span><span class="c2-d c2p-pls">${x.previsto ? (x.media ? "previsto · média" : "previsto") : x.tipo === "fatura" ? (x.fecha && x.fecha < hoje ? "fechada" : "parcelas já lançadas") : this._e(x.fonte_txt || "")}</span><span class="c2p-plr"><b>${b(i.valor)}</b></span></div>`; }).join("") || `<div class="v3-vazio">Nada previsto neste mês.</div>`}</div>
+        ${fim.length ? `<div class="c2p-mes" style="margin-top:16px"><div class="c2p-mesh"><span><b>Terminam neste mês</b> · ${fim.length}</span><span>a fatura cai <b>${b(fim.reduce((s, q) => s + q.valor, 0))}</b> por mês depois</span></div><div class="c2p-col2">${fim.map((q) => `<div class="c2p-pl">${dChip2(q.data || m + "-01")}<span class="c2p-plt">${this._e(q.loja || "Compra")}</span><span class="c2-d c2p-pls">${gSel ? "" : `${this._e(this._c2NomeCartao({ cartao: q.cartao }))} · `}última parcela ${q.de}/${q.de}</span><span class="c2p-plr"><b>${b(q.valor)}</b></span></div>`).join("")}</div></div>` : ""}</div></div></div>`;
+    }
+    // uma fileira de cartões lado a lado (para comparar); se não couber na largura, rola para o lado e para certinho em cada um.
+    // Tocar num cartão abre tudo dele. Aqui fica só o Valor/Final do desenho.
+    let porCart = mesPop;
+    if (pc.length) {
+      const cartsH = pc.map((o) => {
+        const u = parc.filter((q) => q.cartao === o.k.id).map((q) => q.fim).sort().pop();
+        return `<div class="c2p-rcard"><div class="c2p-rface" role="button" tabindex="0" aria-haspopup="dialog" data-a="c2-pcsel" data-k="${this._e(o.k.id)}"
+            aria-label="${this._e(this._finNomeCartao(o.k))}: ${b(o.at + o.fut)} comprometido">${face(o)}</div>
+          <b class="c2p-ctot">${b(o.at + o.fut)}</b><span class="c2p-csub">comprometido${u ? ` · parcelas até ${nmM(u)}/${u.slice(2, 4)}` : ""}</span></div>`;
+      }).join("");
+      // no celular: como no Resumo (▤ Empilhados ou ▥ Lado a lado, a escolha feita lá); no computador e no tablet: a fileira
+      if (!this._c2PcVis || !pc.some((o) => o.k.id === this._c2PcVis)) this._c2PcVis = pc[0].k.id;
+      const vistaP = this._c2Vista(), iP = Math.max(0, pc.findIndex((o) => o.k.id === this._c2PcVis)), oS = pc[iP];
+      const cardsP = pc.map((o) => ({ k: o.k, x: o.x ? { ...o.x, total: o.at + o.fut, gasto_mes: o.at + o.fut } : { total: o.at + o.fut, gasto_mes: o.at + o.fut } }));
+      const frenteP = (html) => {  // o da frente abre o cartão; os de trás só trocam (sem mexer no cartão escolhido no Resumo)
+        const tp = document.createElement("template"); tp.innerHTML = html;
+        for (const e of tp.content.querySelectorAll('[data-a="f-cart-sel"]')) e.setAttribute("data-a", "c2-pcvis");
+        const fr = tp.content.querySelector(".fpilha > .fcface, .c2-cf.on > .fcface") || tp.content.querySelector(".fcface");
+        if (fr) {
+          fr.setAttribute("data-a", "c2-pcsel"); fr.setAttribute("data-k", oS.k.id); fr.setAttribute("role", "button"); fr.setAttribute("tabindex", "0");
+          fr.setAttribute("aria-haspopup", "dialog"); fr.setAttribute("aria-label", `${this._finNomeCartao(oS.k)}: ver tudo dele`); fr.style.cursor = "pointer";
+          if (noCart !== "valor") {
+            const fin = Object.entries(oS.k.finais || {}).find(([, v]) => !v.parado)?.[0] || oS.k.final || "";
+            const inf = fr.querySelector(".v3f-info"); if (inf) inf.innerHTML = `<small>final</small><b>•••• ${this._e(String(fin).slice(-4))}</b>`;
+          }
+        }
+        return tp.innerHTML;
+      };
+      const uS = parc.filter((q) => q.cartao === oS.k.id).map((q) => q.fim).sort().pop();
+      const leg = `<div class="c2-antes c2p-leg"><b>${b(oS.at + oS.fut)}</b> comprometido${uS ? ` · parcelas até ${nmM(uS)}/${uS.slice(2, 4)}` : ""}</div>`;
+      let cel;
+      if (vistaP === "fila") {
+        const faces = cardsP.map((c, j) => { const o = j - iP, a2 = Math.abs(o);
+          return `<div class="c2-cf${o === 0 ? " on" : ""}" ${o === 0 ? "" : `data-a="c2-pcvis" data-k="${this._e(c.k.id)}" role="button" tabindex="0"`} aria-label="${this._e(this._finNomeCartao(c.k))}"
+            style="--o:${o};--a:${a2};z-index:${20 - a2};${a2 > 2 ? "opacity:0;pointer-events:none;" : ""}">${this._finCartaoFace(c.k, c.x)}</div>`; }).join("");
+        const ant = cardsP[iP - 1]?.k.id, prox = cardsP[iP + 1]?.k.id;
+        cel = `<div class="c2-leque"><div class="c2-palco" data-ids="${this._e(cardsP.map((c) => c.k.id).join(","))}">${frenteP(faces)}</div><div class="c2-navcc">
+          <button class="c2-seta" ${ant ? `data-a="c2-pcvis" data-k="${this._e(ant)}"` : "disabled"} aria-label="Cartão anterior">${C2_ICO.esq}</button>
+          <span class="c2-pts">${cardsP.map((_, j) => `<i class="${j === iP ? "on" : ""}"></i>`).join("")}</span>
+          <button class="c2-seta" ${prox ? `data-a="c2-pcvis" data-k="${this._e(prox)}"` : "disabled"} aria-label="Próximo cartão">${C2_ICO.dir}</button></div>${leg}</div>`;
+      } else cel = `<div class="c2-cart">${frenteP(this._finPilha(cardsP, iP))}${leg}</div>`;
+      porCart = `<section class="v3-card c2p-cards3"><div class="v3-hd"><h2>Cartões e parcelamentos</h2><span class="c2p-hdd"><span class="c2-d">toque num cartão para ver tudo dele</span>${opc}</span></div>
+        <div class="c2p-cel">${cel}</div>
+        <div class="c2p-rowwrap"><button class="c2-seta c2p-rs c2p-rl" data-a="c2-prow" data-k="-1" aria-label="Cartões anteriores">${C2_ICO.esq}</button>
+          <div class="c2p-row">${cartsH}</div>
+          <button class="c2-seta c2p-rs c2p-rr" data-a="c2-prow" data-k="1" aria-label="Próximos cartões">${C2_ICO.dir}</button></div></section>${parcS}${mesPop}`;
+    }
+    // o que já existia: cartão com Ver fatura/Antecipei, contas da casa, assinaturas, correção do histórico, antecipações que não vieram
+    const velho = super._v3Pagar(), tpl = document.createElement("template"); tpl.innerHTML = velho;
+    const avisos = [...tpl.content.children].filter((e) => e.classList.contains("v3-alerta")).map((e) => e.outerHTML).join("");
+    const resto = [...tpl.content.querySelectorAll("section.v3-card, .v-velho")].filter((e) => !e.parentElement?.closest("section.v3-card, .v-velho"))
+      .filter((e) => {  // por enquanto só fica o que não tem lugar novo: o histórico (corrigir) e o cartão quando o formulário de antecipação está aberto
+        const h = e.querySelector(".v3-hd h2")?.textContent || "";
+        if (e.classList.contains("v-velho")) return true;
+        return /^Cartões/.test(h) && !!this._v3AntForm;
+      }).map((e) => e.outerHTML).join("");
+    const recolhidos = this._c2Casa() + this._c2Assinaturas();
+    if (!this._v2Largo) return `<div class="c2-res">${avisos}${atr}${totS}${vence}${porCart}${mm}${recolhidos}${resto}</div>`;
+    return `<div class="c2-res larga">${avisos}${atr}${totS}${vence}${porCart}${mm}<div class="c2p-velho">${recolhidos}${resto}</div></div>`;
+  }
+
+  _c2DestaquesAno(g) {
+    const ano = this._fAno, mesHoje = this._finHoje().slice(0, 7), b = (v) => this._brl(v);
+    const ms = Array.from({ length: 12 }, (_, i) => `${ano}-${String(i + 1).padStart(2, "0")}`).filter((m) => m <= mesHoje);
+    const porM = {}; for (const l of this._finLinhas()) if (this._finDaPessoa(l)) { const m = String(l.c.emissao).slice(0, 7); if (m.startsWith(ano)) (porM[m] ||= []).push(l); }
+    const gs = ms.map((m) => [m, this._c2Gastos(porM[m] || []).total]), ps = ms.map((m) => [m, this._c2Pagamentos([`${m}-01`, `${this._finSomaMes(m, 1)}-01`]).total]);
+    const max = (l) => l.reduce((a, c) => (c[1] > a[1] ? c : a), ["", 0]), med = (l) => { const f = l.filter(([m, v]) => m < mesHoje && v > 0.004); return f.length ? f.reduce((s, [, v]) => s + v, 0) / f.length : 0; };
+    const [mp, vp] = max(ps), [mg, vg] = max(gs), mpm = med(ps), mgm = med(gs), nm = (m) => (m ? C2_MESES[Number(m.slice(5, 7)) - 1] : "");
+    const pct = (v, m) => (m ? ` · ${Math.round((v - m) / m * 100)}% ${v >= m ? "acima" : "abaixo"} da média` : "");
+    const cart = g.c + g.s, nMes = ms.length || 1;
+    return `<div class="c2p-dst"><div><small>Maior mês de pagamentos</small><b>${b(vp)}</b><span class="c2-d">${nm(mp)}${pct(vp, mpm)}</span></div>
+      <div><small>Maior mês de gastos</small><b>${b(vg)}</b><span class="c2-d">${nm(mg)}${pct(vg, mgm)}</span></div>
+      <div><small>No cartão em ${ano}</small><b>${b(cart)}</b><span class="c2-d">${g.total ? Math.round(cart / g.total * 100) : 0}% dos gastos · média ${b(cart / nMes)} por mês</span></div></div>`;
+  }
+
+  // ---------------------------------------------------------------- Contas da casa e Assinaturas (aba A pagar): uma faixa com o
+  // resumo; um toque abre a lista em duas colunas (mesmo estilo dos vencimentos e parcelamentos)
+  _c2Faixa(chave, ico, titulo, resumo, valor, rotulo, corpo) {
+    const ab = !!(this._c2Abertos || {})[chave];
+    return `<section class="v3-card c2p-fx"><button class="c2p-fxh" data-a="c2-rec" data-k="${chave}" aria-expanded="${ab}"><span class="c2p-fxi">${ico}</span>
+      <span class="c2p-fxt"><b>${titulo}</b><span class="c2-d">${resumo}</span></span><span class="c2p-fxv"><b>${valor}</b><small>${rotulo}</small></span><span class="c2p-link">${ab ? "Fechar ▴" : "Ver ▾"}</span></button>
+      ${ab ? `<div class="c2p-fxc">${corpo}</div>` : ""}</section>`;
+  }
+
+  _c2Casa() {
+    const F = this._fFin, hoje = F.hoje, b = (v) => this._brl(v), g = {};
+    for (const x of (F.contas || []).filter((y) => this._finDoFiltro(y))) (g[x.nome] ||= []).push(x);
+    const nomes = Object.keys(g); if (!nomes.length) return "";
+    const atual = nomes.map((n) => { const l = g[n]; return l.filter((y) => !y.pago).sort((a, c) => a.vence.localeCompare(c.vence))[0] || l.slice().sort((a, c) => c.vence.localeCompare(a.vence))[0]; });
+    const mesV = this._finSomaMes(hoje.slice(0, 7), hoje.slice(8) > "20" ? 1 : 0);  // o mês que importa agora (perto do fim do mês, o próximo)
+    const doMes = (F.contas || []).filter((y) => this._finDoFiltro(y) && y.vence.startsWith(mesV));
+    const pagas = atual.filter((x) => x.pago).length, prox = atual.filter((x) => !x.pago).sort((a, c) => a.vence.localeCompare(c.vence))[0];
+    const dm = (s) => `${s.slice(8, 10)}/${s.slice(5, 7)}`, cor = (x) => x.fonte === "financiamento" ? "--c2-fin" : "--c2-contas";
+    const resumo = `${nomes.length} ${nomes.length === 1 ? "conta" : "contas"}${pagas ? ` · <b>${pagas} ${pagas === 1 ? "paga" : "pagas"}</b>` : ""}${prox ? ` · próxima: ${this._e(prox.nome)} em ${dm(prox.vence)}` : ""}`;
+    const ord = atual.slice().sort((a, c) => (a.pago ? 1 : 0) - (c.pago ? 1 : 0) || a.vence.localeCompare(c.vence));
+    const linhas = ord.map((x) => { const d = new Date(x.vence + "T12:00"), atr = !x.pago && x.vence < hoje;
+      const st = x.pago ? `<em class="c2p-st ok">paga</em>` : atr ? `<em class="c2p-st atr">atrasada</em>` : `<em class="c2p-st av">vence ${dm(x.vence)}</em>`;
+      const sub = x.fonte === "parcelada" ? `parcela ${x.referencia || ""}` : x.fonte_txt || "";
+      return `<button class="c2p-ln" data-a="f-conta" data-k="${this._e(x.id)}"><span class="c2p-pdt"><b>${d.getDate()}</b><small>${C2_MESES[d.getMonth()].slice(0, 3)}</small></span>
+        <span class="c2p-lt"><i style="background:var(${cor(x)})"></i>${this._e(x.nome)}</span><span class="c2-d c2p-ls">${this._e(sub)}</span><span class="c2p-la"><b>${b(x.a_pagar ?? x.total)}</b>${st}</span></button>`; }).join("");
+    const tpl = document.createElement("template"); tpl.innerHTML = this._finContasCasa();
+    const avisos = [...tpl.content.querySelectorAll(".falerta-l")].map((e) => e.outerHTML).join("");
+    const links = [...tpl.content.querySelectorAll(".flinks button")].map((e) => { e.className = "c2p-link"; return e.outerHTML; }).join("");
+    const ico = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>`;
+    return this._c2Faixa("casa", ico, "Contas da casa", resumo, b(doMes.reduce((s, x) => s + (x.total || 0), 0)), `em ${C2_MESES[Number(mesV.slice(5, 7)) - 1]}`,
+      `${avisos}<div class="c2p-col2">${linhas}</div>${links ? `<div class="c2p-links">${links}</div>` : ""}`);
+  }
+
+  _c2Assinaturas() {
+    const A = this._fFatCache?.assinaturas, F = this._fFin, b = (v) => this._brl(v);
+    const ico = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 2l4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></svg>`;
+    if (!A) return this._c2Faixa("ass", ico, "Assinaturas", "carregando…", "", "", `<div class="v3-vazio">Carregando…</div>`);
+    if (!A.length) return this._c2Faixa("ass", ico, "Assinaturas", "nenhuma encontrada ainda", "", "", `<div class="v3-vazio">Leia as faturas do banco para o CoFinance achar as assinaturas.</div>`);
+    const nomeK = (id) => { const k = (F.cartoes || []).find((x) => x.id === id); return k ? this._finNomeCartao(k) : id; };
+    const limite = this._finSomaMes(F.hoje.slice(0, 7), -2), ativa = (a) => a.ultimo >= limite;
+    const at = A.filter(ativa), parou = A.length - at.length, mes = at.reduce((s, a) => s + (a.valor_atual || 0), 0);
+    const porK = {}; for (const a of at) porK[a.cartao] = (porK[a.cartao] || 0) + (a.valor_atual || 0);
+    const resumo = `${A.length} ${A.length === 1 ? "cobrança que se repete" : "cobranças que se repetem"}${parou ? ` · <b>${parou} parou?</b>` : ""}`;
+    const chips = `<div class="c2p-chips"><span>Por ano <b>${b(mes * 12)}</b></span>${Object.entries(porK).sort((a, c) => c[1] - a[1]).map(([k, v]) => `<span>${this._e(nomeK(k))} <b>${b(v)}</b></span>`).join("")}</div>`;
+    const linhas = A.slice().sort((a, c) => (ativa(a) ? 0 : 1) - (ativa(c) ? 0 : 1) || c.valor_atual - a.valor_atual).map((a) => `<div class="c2p-ln"><span class="c2p-av">${this._e((a.descricao.replace(/^[^A-Za-z]*/, "")[0] || "?").toUpperCase())}</span>
+      <span class="c2p-lt">${this._e(a.descricao)}</span><span class="c2-d c2p-ls">${this._e(nomeK(a.cartao))} · há ${a.meses} ${a.meses === 1 ? "mês" : "meses"}</span>
+      <span class="c2p-la"><b>${b(a.valor_atual)}</b><em class="c2p-st ${ativa(a) ? "ok" : "av"}">${ativa(a) ? "ativa" : "parou?"}</em></span></div>`).join("");
+    return this._c2Faixa("ass", ico, "Assinaturas", resumo, b(mes), "por mês", `${chips}<div class="c2p-col2">${linhas}</div><div class="c2p-links"><button class="c2p-link" data-a="f-fat" data-k="assinaturas">Ver todas ›</button></div>`);
+  }
+
+  // ---------------------------------------------------------------- aba Áreas
+  // Uma lista de barras (valor, % e ▲▼ contra a média de 6 meses ou o mês anterior), com a chave "sem/com contas fixas"
+  // (sem: a Casa não engole o gasto do dia a dia). Área muito acima do normal ganha fundo âmbar. Tocar abre o popup da área:
+  // os números, os 12 meses, subcategorias, lojas, quem gastou e as compras.
+  _v3Areas() {
+    this._finEstado();
+    this._finGarantir();
+    const modo = this._fModo, b = (v) => this._brl(v), fix = this._c2ArFix || "sem", cmp = this._c2ArCmp || "med";
+    const ok = (l) => fix === "com" || !l.c.conta;
+    const lst = this._finFiltradas().filter(ok);
+    const por = Object.entries(this._finSomaPor(lst, (l) => l.area)).filter(([, v]) => v > 0.004).sort((a, c) => c[1] - a[1]);
+    const chaves = `<span class="c2a-chaves"><span class="c2-vis" role="group" aria-label="Contas fixas"><button data-a="c2-arfix" data-k="sem" aria-pressed="${fix === "sem"}">Sem contas fixas</button><button data-a="c2-arfix" data-k="com" aria-pressed="${fix === "com"}">Com contas fixas</button></span>
+      ${modo === "mes" ? `<span class="c2-vis" role="group" aria-label="Comparar com"><button data-a="c2-arcmp" data-k="med" aria-pressed="${cmp === "med"}">vs média de 6 meses</button><button data-a="c2-arcmp" data-k="ant" aria-pressed="${cmp === "ant"}">vs ${C2_MESES[Number(this._finSomaMes(this._mes, -1).slice(5, 7)) - 1]}</button></span>` : ""}</span>`;
+    const quando = modo === "mes" ? C2_MESES[Number(this._mes.slice(5, 7)) - 1] : modo === "ano" ? this._fAno : "todo o período";
+    if (!por.length) return `<section class="v3-card"><div class="c2a-topo"><div><span class="c2-eb">Para onde foi o dinheiro · ${this._e(quando)}</span></div>${chaves}</div><div class="v3-vazio">Nenhum gasto${fix === "sem" ? " fora das contas fixas" : ""} em ${this._e(this._finPeriodoTxt())}${this._fQuem === "Todos" ? "" : ` de ${this._e(this._fQuem)}`}.</div></section>`;
+    const total = por.reduce((s, [, v]) => s + v, 0), cor = (a) => this._finInfo(a).cor;
+    // referência: média dos 6 meses anteriores ou o mês anterior (só no modo mês)
+    const linhasP = this._finLinhas().filter((l) => this._finDaPessoa(l) && ok(l));
+    const doMes = (m, f) => linhasP.filter((l) => String(l.c.emissao).startsWith(m) && (!f || f(l))).reduce((s, l) => s + l.valor, 0);
+    const ref = (f) => modo !== "mes" ? null : cmp === "ant" ? doMes(this._finSomaMes(this._mes, -1), f) : [1, 2, 3, 4, 5, 6].reduce((s, i) => s + doMes(this._finSomaMes(this._mes, -i), f), 0) / 6;
+    const refA = Object.fromEntries(por.map(([a]) => [a, ref((l) => l.area === a)])), refT = ref();
+    const pct = (v, r) => (r && r >= 1 ? (v - r) / r : null);
+    const tendTxt = (v, r) => { const x = pct(v, r); if (x === null) return ""; if (Math.abs(x) < 0.05) return `<span class="c2a-tr igual">= normal</span>`; return `<span class="c2a-tr ${x > 0 ? "sobe" : "desce"}">${x > 0 ? "▲" : "▼"} ${Math.round(Math.abs(x) * 100)}%</span>`; };
+    const alerta = (v, r) => r !== null && r >= 50 && v > r * 1.5 && v - r >= 150;
+    const dT = pct(total, refT);
+    const topo = `<div class="c2a-topo"><div><span class="c2-eb">Para onde foi o dinheiro · ${this._e(quando)}</span>
+      <div class="c2a-tot"><span class="c2-v">${b(total)}</span>${dT !== null && Math.abs(dT) >= 0.005 ? `<em class="c2-tend ${dT > 0 ? "sobe" : "desce"}">${dT > 0 ? "▲" : "▼"} ${Math.round(Math.abs(dT) * 100)}%</em>` : ""}</div>
+      <span class="c2-d">${fix === "sem" ? "sem as contas fixas (financiamento, água, luz, internet…)" : "com as contas fixas"}${modo === "mes" ? ` · contra ${cmp === "ant" ? C2_MESES[Number(this._finSomaMes(this._mes, -1).slice(5, 7)) - 1] : "a média dos 6 meses anteriores"}` : ""}</span></div>${chaves}</div>`;
+    const mx = por[0][1], todas = !!this._c2ArTodas, vis = todas ? por : por.slice(0, 8);
+    const linhas = vis.map(([a, v]) => { const r = refA[a], al = alerta(v, r);
+      return `<button class="c2a-ar${al ? " alerta" : ""}" data-a="c2-area" data-k="${this._e(a)}" aria-haspopup="dialog"><span class="c2a-nm"><i style="background:${cor(a)}"></i><span>${this._e(a)}</span></span>
+        <span class="c2a-bar"><u style="width:${(v / mx * 100).toFixed(1)}%;background:${cor(a)}"></u></span><span class="c2a-vl">${b(v)}</span><span class="c2a-pc">${Math.round(v / total * 100)}%</span>
+        <span class="c2a-trw">${tendTxt(v, r)}${al ? `<small> · +${b(v - r)}</small>` : ""}</span></button>`; }).join("");
+    const resto = por.slice(8), mais = resto.length ? `<button class="c2p-link c2p-mais" data-a="c2-artodas">${todas ? "Mostrar menos ▴" : `+ ${resto.length} ${resto.length === 1 ? "área" : "áreas"} · ${b(resto.reduce((s, [, v]) => s + v, 0))} ▾`}</button>` : "";
+    const legenda = modo === "mes" ? `<div class="c2-mml"><span>▲ gastou mais · ▼ gastou menos</span><span class="c2a-legal">fundo âmbar = muito acima do normal</span></div>` : "";
+    const regras = this._hass?.user?.is_admin ? `<button class="c2p-link c2a-regras" data-a="f-cats">Categorias e regras ›</button>` : "";
+    const pop = this._c2ArPop && por.some(([a]) => a === this._c2ArPop) ? this._c2AreaPop(this._c2ArPop, lst, refA[this._c2ArPop], doMes, ok) : "";
+    if (this._c2ArPop && !pop) this._c2ArPop = null;
+    return `<div class="c2-res${this._v2Largo ? " larga" : ""}"><section class="v3-card c2a">${topo}<div class="c2a-lst">${linhas}</div>${mais}${legenda}${regras}</section></div>${pop}`;
+  }
+
+  _c2AreaPop(ar, lst, r, doMes, ok) {
+    // popup da área: quem gastou na linha do título; o gráfico escolhe o mês (o popup inteiro passa a ser daquele mês);
+    // subcategoria filtra tudo; "Onde gastou" junta lojas e compras (loja com uma compra = a compra; com várias, abre a lista)
+    const b = (v) => this._brl(v), cor = this._finInfo(ar).cor, modo = this._fModo, cmp = this._c2ArCmp || "med", fix = this._c2ArFix || "sem";
+    const mesSel = this._c2ArMes || null, sub = this._c2ArSub || null;
+    const hoje = this._finHoje().slice(0, 7), base = modo === "mes" ? this._mes : modo === "ano" ? (`${this._fAno}-12` > hoje ? hoje : `${this._fAno}-12`) : hoje;
+    const daSub = (l) => !sub || (l.c.subcategoria || "Outros") === sub;
+    const linhasP = this._finLinhas().filter((l) => this._finDaPessoa(l) && ok(l) && l.area === ar);
+    const doM = (m, f) => linhasP.filter((l) => String(l.c.emissao).startsWith(m) && (!f || f(l)));
+    const somaL = (l) => l.reduce((s, x) => s + x.valor, 0);
+    const doPer = mesSel ? doM(mesSel) : lst.filter((l) => l.area === ar);  // o mês escolhido no gráfico ou o período do topo
+    const vis = doPer.filter(daSub), totA = somaL(vis);
+    const meses = Array.from({ length: 12 }, (_, i) => this._finSomaMes(base, i - 11)), hist = meses.map((m) => [m, somaL(doM(m, daSub))]);
+    // referência: a do topo (média/mês anterior) sem filtro; com mês ou subcategoria escolhidos, a média dos 6 meses antes do mês
+    const refM = mesSel || (modo === "mes" ? this._mes : null);
+    const ref = !mesSel && !sub ? r : refM ? [1, 2, 3, 4, 5, 6].reduce((s, k) => s + somaL(doM(this._finSomaMes(refM, -k), daSub)), 0) / 6 : null;
+    const refTxt = !mesSel && !sub && cmp === "ant" ? "Mês anterior" : "Média dos 6 meses antes";
+    const med6 = refM ? [1, 2, 3, 4, 5, 6].reduce((s, k) => s + somaL(doM(this._finSomaMes(refM, -k), daSub)), 0) / 6 : 0;
+    const mx = Math.max(1, med6, ...hist.map(([, v]) => v)), passo = mx > 6000 ? 2000 : mx > 2400 ? 1000 : mx > 1200 ? 500 : mx > 500 ? 250 : mx > 200 ? 100 : 50;
+    const topo = Math.ceil(mx * 1.15 / passo) * passo, y = (v) => (100 - v / topo * 100).toFixed(2), mk = []; for (let v = 0; v <= topo; v += passo) mk.push(v);
+    const curto = (v) => v >= 1000 ? `${(v / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} mil` : Math.round(v).toLocaleString("pt-BR");
+    const nm = (m) => C2_MESES[Number(m.slice(5, 7)) - 1], ativo = mesSel || (modo === "mes" ? this._mes : null);
+    const graf = `<span class="c2-eb c2a-gt">Últimos 12 meses<small>toque numa barra para ver o mês</small></span><div class="c2p-fg c2a-fg"><div class="c2p-fge">${mk.map((v) => `<span style="top:${y(v)}%">${v ? curto(v) : "0"}</span>`).join("")}</div>
+      <div class="c2p-fgc" style="grid-template-columns:repeat(12,minmax(0,1fr))"><div class="c2p-fga">${mk.map((v) => `<i style="top:${y(v)}%"></i>`).join("")}${med6 > 0.004 ? `<i class="c2a-med" style="top:${y(med6)}%"></i>` : ""}</div>
+      ${hist.map(([m, v]) => `<button class="c2p-fgb c2a-mb${m === ativo ? " on" : ""}" data-a="c2-armes" data-k="${m}" aria-pressed="${m === ativo}" aria-label="${nm(m)}: ${b(v)}"><span class="c2p-fgr"><span class="c2p-fgv" style="bottom:${(v / topo * 100).toFixed(2)}%">${v > 0.004 && this._v2Largo ? `R$ ${curto(v)}` : ""}</span><u style="height:${(v / topo * 100).toFixed(2)}%;background:${cor}"></u></span><small>${nm(m).slice(0, 3)}</small></button>`).join("")}</div></div>`;
+    const dif = ref !== null && ref !== undefined && ref >= 1 ? totA - ref : null;
+    const quando = mesSel ? `${nm(mesSel)} de ${mesSel.slice(0, 4)}` : this._finPeriodoTxt();
+    const kpis = `<div class="c2p-kpis"><div><small>${mesSel ? `Em ${nm(mesSel)}` : modo === "mes" ? `Em ${nm(this._mes)}` : "No período"}${sub ? ` · ${this._e(sub)}` : ""}</small><b>${b(totA)}</b></div>${dif !== null ? `<div><small>${refTxt}</small><b>${b(ref)}</b></div>
+      <div><small>Diferença</small><b class="${dif > 0 ? "c2a-sobe" : "c2a-desce"}">${dif > 0 ? "▲" : "▼"} ${b(Math.abs(dif))}${ref >= 50 ? ` (${Math.round(Math.abs(dif) / ref * 100)}%)` : ""}</b></div>` : ""}</div>`;
+    const filtros = mesSel || sub ? `<div class="c2a-filtros">${mesSel ? `<span class="c2p-chipf">Mostrando: ${nm(mesSel)}<button data-a="c2-armes" data-k="" aria-label="Voltar ao período do topo">×</button></span>` : ""}${sub ? `<span class="c2p-chipf">${this._e(sub)}<button data-a="c2-arsub" data-k="" aria-label="Todas as subcategorias">×</button></span>` : ""}</div>` : "";
+    // subcategorias do mês (sem o filtro, para poder trocar)
+    const subs = Object.entries(this._finSomaPor(doPer, (l) => l.c.subcategoria || "Outros")).sort((a, c) => c[1] - a[1]), sm = Math.max(1, ...subs.map(([, v]) => v));
+    const subsH = subs.map(([n, v]) => `<button class="c2a-sb c2a-sbt${n === sub ? " on" : ""}" data-a="c2-arsub" data-k="${this._e(n === sub ? "" : n)}" aria-pressed="${n === sub}"><span>${this._e(n)}</span><b>${b(v)}</b><span class="c2a-sbb"><u style="width:${(v / sm * 100).toFixed(0)}%;background:${cor}"></u></span></button>`).join("") || `<span class="c2-d">—</span>`;
+    // onde gastou: lojas; com uma compra só, a linha é a compra
+    const itens = this._v3Itens(vis), porLoja = new Map();
+    const marca = (s) => { const x = String(s || "").split(" · ")[0].trim(); return /^amazon/i.test(x) ? "Amazon" : /^mercado\s*livre/i.test(x) ? "Mercado Livre" : /^shopee/i.test(x) ? "Shopee" : x; };  // vendedores do mesmo marketplace juntos
+    for (const it of itens) { const k = marca(it.c.loja_curta || it.c.conta?.nome) || "—"; if (!porLoja.has(k)) porLoja.set(k, []); porLoja.get(k).push(it); }
+    const lojas = [...porLoja].map(([k, l]) => [k, l, l.reduce((s, x) => s + x.v, 0)]).sort((a, c) => c[2] - a[2]), lm = Math.max(1, ...lojas.map((x) => x[2]));
+    const chip = (d) => `<span class="c2p-pdt"><b>${Number(d.slice(8, 10))}</b><small>${C2_MESES[Number(d.slice(5, 7)) - 1].slice(0, 3)}</small></span>`;
+    const abre = (c) => c.conta ? `data-a="f-conta" data-k="${this._e(c.conta.id)}"` : `data-a="abrir" data-id="${this._e(c.id)}"`;
+    const compra = (it, comLoja) => `<button class="c2p-pl c2a-cp" ${abre(it.c)}>${chip(String(it.c.emissao))}<span class="c2p-plt"><i style="background:${this._cor(it.c.quem)}"></i>${this._e(comLoja ? (it.c.loja_curta || it.c.conta?.nome || "") : (String(it.c.loja_curta || "").includes(" · ") ? it.c.loja_curta.split(" · ").slice(1).join(" · ") : it.c.subcategoria || it.c.loja_curta || ""))}</span>
+      <span class="c2-d c2p-pls">${this._e([comLoja || String(it.c.loja_curta || "").includes(" · ") ? it.c.subcategoria : null, it.c.conta ? it.c.conta.fonte_txt || "conta da casa" : this._v3PagTxt(it.c)].filter(Boolean).join(" · "))}</span><span class="c2p-plr"><b>${this._semReal(it.c) ? this._moeda(it.c.moeda) : b(it.v)}</b></span></button>`;
+    const aberta = this._c2ArLj || null;
+    const ondeH = lojas.map(([k, l, v]) => l.length === 1 ? `<div class="c2a-lj">${compra(l[0], true)}</div>`
+      : `<div class="c2a-lj"><button class="c2a-ljh" data-a="c2-arlj" data-k="${this._e(k === aberta ? "" : k)}" aria-expanded="${k === aberta}"><span>${this._e(k)} <small>· ${l.length} compras</small></span><b>${b(v)}</b><em>${k === aberta ? "▴" : "▾"}</em><span class="c2a-sbb"><u style="width:${(v / lm * 100).toFixed(0)}%;background:var(--v3-mut-fg)"></u></span></button>
+        ${k === aberta ? `<div class="c2a-ljd">${l.map((it) => compra(it, false)).join("")}</div>` : ""}</div>`).join("") || `<span class="c2-d">Nenhuma compra.</span>`;
+    const quem = Object.entries(this._finSomaPor(vis, (l) => l.c.quem || "—")).sort((a, c) => c[1] - a[1]), qt = quem.reduce((s, [, v]) => s + v, 0) || 1;
+    const quemNomes = quem.map(([q, v]) => `<span><i class="c2a-qb" style="background:${this._cor(q)}"></i>${this._e(q)} <b>${b(v)}</b> (${Math.round(v / qt * 100)}%)</span>`).join("");
+    const quemBarra = `<span class="c2a-q">${quem.map(([q, v]) => `<u style="flex:${v.toFixed(2)};background:${this._cor(q)}"></u>`).join("")}</span>`;
+    // o veículo (consumo, custo por km) continua vindo do bloco que já existia
+    let veic = "";
+    if ((this._dados?.bens || []).some((bm) => doPer.some((l) => l.c.bem === bm.id))) {
+      const a0 = this._v3Area; this._v3Area = ar;
+      const tp = document.createElement("template"); tp.innerHTML = super._v3Areas(); this._v3Area = a0;
+      veic = [...tp.content.querySelectorAll("section.v3-card")].filter((e) => /^Veículo/.test(e.querySelector(".v3-hd h2")?.textContent || "")).map((e) => e.outerHTML).join("");
+    }
+    return `<div class="v3-pop c2-detp c2p-cpop c2a-pop" role="dialog" aria-modal="true" aria-label="${this._e(ar)}"><div class="v3-pop-f" data-a="c2-area-fechar"></div>
+      <div class="v3-pop-c"><div class="v3-pop-h c2a-ph"><b class="c2a-tit"><i class="c2a-bol" style="background:${cor}"></i>${this._e(ar)}</b><span class="c2a-qn">${quem.length ? quemNomes : ""}</span>
+        <button class="v3-ib c2a-x" data-a="c2-area-fechar" aria-label="Fechar">✕</button>
+        <small class="c2-d c2a-sub">${this._e(quando)}${fix === "sem" ? " · sem contas fixas" : " · com contas fixas"}${sub ? ` · ${this._e(sub)}` : ""}</small>${quem.length ? quemBarra : ""}</div>
+      <div class="v3-pop-l c2p-cpopc">${filtros}${kpis}${graf}
+        ${(() => {  // lista e detalhe: escolhida a subcategoria, ela vai para uma coluna estreita e as compras dela ficam ao lado
+          const subsB = `<div class="c2a-subs"><span class="c2-eb c2a-h">Subcategorias <small>${sub || subs.length < 2 ? "toque para trocar" : "toque numa para ver onde gastou"}</small></span>${subsH}</div>`;
+          const ondeB = `<div class="c2a-onde"><span class="c2-eb c2a-h">Onde gastou${sub ? ` · ${this._e(sub)}` : ""} <small>${itens.length} ${itens.length === 1 ? "compra" : "compras"}</small></span><div class="c2a-ondel">${ondeH}</div></div>`;
+          if (sub && subs.length >= 2) return `<div class="c2a-ld">${subsB}${ondeB}</div>`;
+          return subs.length < 2 ? `${subsB}${ondeB}` : subsB;
+        })()}
+        ${veic}</div></div></div>`;
+  }
+
+  // ficha da compra: data da compra, quando a nota saiu (se foi outro dia) e o número do pedido da loja (vem do e-mail)
+  // ---------------------------------------------------------------- Compras: busca única (30/11/2026)
+  // Um campo acha loja, área, pessoa, pagamento, final do cartão, valor, nº do pedido e o que foi comprado (itens da nota).
+  // Palavra que é nome de produto ("fralda") procura só no nome dos itens, não na área. A aba Produtos saiu do menu: o
+  // histórico de preço abre pelo cartão do produto no topo do resultado e pelos itens da compra. Com busca, o período vai
+  // para "Todo o período" (o seletor do topo); ao limpar a busca, volta o que estava.
+  _v3Menu() { return super._v3Menu().filter(([k]) => k !== "produtos"); }
+
+  _c2Finais(c) {
+    const ks = this._fFin?.cartoes || [], out = [];
+    for (const p of c.pago_com || []) {
+      const k = p.cartao ? ks.find((x) => (p.cartao_id ? x.id === p.cartao_id : x.nome === p.cartao)) : null;
+      for (const [f, v] of Object.entries(k?.finais || {})) if (!v?.quem || !c.quem || v.quem === c.quem) out.push(f);
+    }
+    return out.join(" ");
+  }
+
+  _c2Indice() {  // o texto de cada compra para a busca (refeito quando os dados mudam)
+    const linhas = this._finLinhas();
+    if (this._c2Idx?.de === linhas && this._c2Idx.fin === this._fFin) return this._c2Idx;
+    const N = (s) => this._v3Norm(s), m = new Map(), nomes = [];
+    for (const { c } of linhas) {
+      if (m.has(c.id)) continue;
+      const itens = String(c.itens_txt || "").split(" · ").map((s) => s.trim()).filter(Boolean);
+      nomes.push(...itens.map(N));
+      m.set(c.id, { itens, itensN: itens.map(N), itensV: Array.isArray(c.itens_v) && c.itens_v.length === itens.length ? c.itens_v : null, area: N(`${c.categoria || ""} ${c.subcategoria || ""}`),
+        base: N([c.loja_curta, c.loja?.nome, c.quem, this._v3PagTxt(c), this._c2Finais(c), c.pedido?.numero, c.conta?.nome, c.observacao,
+          this._brl(c.valor_pago), String(c.valor_pago ?? "").replace(".", ",")].join(" ")) });
+    }
+    return (this._c2Idx = { de: linhas, fin: this._fFin, m, nomes: nomes.join(" | ") });
+  }
+
+  _c2Marca(t, ws) {  // destaca as palavras buscadas
+    let s = this._e(t);
+    for (const w of ws) { const i = this._v3Norm(s).indexOf(w); if (i >= 0) s = `${s.slice(0, i)}<mark>${s.slice(i, i + w.length)}</mark>${s.slice(i + w.length)}`; }
+    return s;
+  }
+
+  _v3Compras() {
+    this._finEstado();
+    this._finGarantir();
+    if (!this._prods && !this._c2ProdPedido) {  // os produtos (para o cartão do produto): sem redesenhar a tela inteira
+      this._c2ProdPedido = true;
+      this._api({ acao: "produtos" }).then((r) => {
+        this._prods = r.produtos; this._prodSecoes = r.secoes || [];
+        const l = this.shadowRoot?.getElementById("v3-lista");
+        if (l && String(this._v3Busca || "").trim()) { l.innerHTML = this._v3ComprasCorpo(); this._c2Ligar(l); }
+      }).catch(() => { this._c2ProdPedido = false; });
+    }
+    return `<div class="v3-cbarra"><label class="v3-busca">${C2_SVG("busca")}<input id="v3-busca" type="search" placeholder="Buscar loja, produto, pessoa, cartão ou nº do pedido" aria-label="Buscar compras" value="${this._e(this._v3Busca || "")}" autocomplete="off"></label></div>
+      <div id="v3-lista" class="c2-busres">${this._v3ComprasCorpo()}</div>${this._c2ProdPop()}`;
+  }
+
+  _v3ComprasCorpo() {
+    const idx = this._v3Faturas(), txt = String(this._v3Busca || "").trim(), ws = this._v3Norm(txt).split(/\s+/).filter(Boolean);
+    let itens = this._v3Itens(this._finFiltradas());
+    if (ws.length) {
+      const I = this._c2Indice();
+      itens = itens.filter((x) => {
+        const b = I.m.get(x.c.id);
+        if (!b) return false;
+        if (!ws.every((w) => b.base.includes(w) || b.itensN.some((n) => n.includes(w)) || (!I.nomes.includes(w) && b.area.includes(w)))) return false;
+        const pw = ws.filter((w) => I.nomes.includes(w) && !b.base.includes(w));  // as palavras que são de produto
+        const ks = pw.length ? b.itensN.map((n, i) => (pw.every((w) => n.includes(w)) ? i : -1)).filter((i) => i >= 0) : [];
+        const k = ks.length ? ks[0] : b.itensN.findIndex((n) => ws.some((w) => n.includes(w)));
+        x.cont = k >= 0 ? this._c2Marca(b.itens[k], ws) + (ks.length > 1 ? ` <small>e mais ${ks.length - 1}</small>` : "") : null;
+        x.itv = ks.length && b.itensV ? Math.round(ks.reduce((s, i) => s + (b.itensV[i] || 0), 0) * 100) / 100 : null;
+        return true;
+      });
+    }
+    const prodQ = itens.some((x) => x.itv != null);  // buscou um produto: o total é do produto, a nota fica ao lado
+    const tot = itens.reduce((s, x) => s + (x.c.cancelado ? 0 : (prodQ && x.itv != null ? x.itv : x.v) || 0), 0), totN = itens.reduce((s, x) => s + (x.c.cancelado ? 0 : x.v || 0), 0), per = this._fModo === "tudo" ? "em todo o período" : `em ${this._finPeriodoTxt()}`;
+    const fil = [...(ws.length ? [[`“${this._e(txt)}”`, "q"]] : []), ...(this._fQuem !== "Todos" ? [[`<i class="c2-bol" style="background:${this._cor(this._fQuem)}"></i>${this._e(this._fQuem)}`, "p"]] : []),
+      ...(ws.length && this._fModo !== "tudo" ? [[this._e(this._fModo === "mes" ? this._mesNome(this._mes) : this._fAno), "t"]] : [])];
+    const chips = ws.length && fil.length ? `<div class="c2-fil">${fil.map(([n, k]) => `<button class="c2-fch" data-a="c2-tira" data-k="${k}" aria-label="Tirar o filtro">${n}<b aria-hidden="true">×</b></button>`).join("")}${fil.length > 1 ? `<button class="v3-link c2-limpa" data-a="c2-tira" data-k="tudo">Limpar tudo</button>` : ""}</div>` : "";
+    const cab = ws.length ? `<div class="c2-bres"><span><b>${itens.length} ${itens.length === 1 ? "compra" : "compras"} com “${this._e(txt)}”</b> <small>${this._e(per)}${this._fQuem !== "Todos" ? ` · ${this._e(this._fQuem)}` : ""}</small></span><span class="c2-btot"><b>${this._brl(tot)}</b>${prodQ ? `<small>em “${this._e(txt)}” · as notas somam ${this._brl(totN)}</small>` : ""}</span></div>` : "";
+    let prods = "";
+    if (ws.length && !this._prods) prods = `<div class="c2-carr"><i class="c2-spin" aria-hidden="true"></i>Carregando os produtos…</div>`;
+    if (ws.length && this._prods) {
+      const ps = this._prods.filter((p) => p.nota && ws.every((w) => this._v3Norm(`${p.descricao} ${(p.descricoes || []).join(" ")} ${p.busca || ""}`).includes(w)))
+        .sort((a, b) => b.vezes - a.vezes || String(b.ultimo?.data).localeCompare(String(a.ultimo?.data)));
+      const mostra = this._c2ProdTodos ? ps : ps.slice(0, 3);
+      const cap = (s) => { const x = String(s || "").toLowerCase(); return x.charAt(0).toUpperCase() + x.slice(1); };
+      prods = ps.length ? `<div class="c2-prods">${mostra.map((p) => `<button class="c2-prod" data-a="c2-prod" data-k="${this._e(p.chave)}" title="${this._e(cap(p.descricao))}">
+          <span class="c2-prodt"><b>${this._e(cap(p.descricao))}</b><small>${p.vezes}× · ${this._e(p.n_lojas > 1 ? `${p.n_lojas} lojas` : p.ultimo?.loja || "")}</small></span>
+          <span class="c2-prodv"><b>${this._brl(p.ultimo?.unit)}</b><small>${p.min < (p.ultimo?.unit ?? 0) - 0.004 ? `menor ${this._brl(p.min)}` : "o menor"}</small></span><i class="c2-prodseta" aria-hidden="true">›</i></button>`).join("")}
+        </div>${ps.length > 3 ? `<button class="v3-link c2-prodmais" data-a="c2-prod-todos">${this._c2ProdTodos ? "Mostrar menos" : `Ver mais ${ps.length - 3} ${ps.length - 3 === 1 ? "produto" : "produtos"}`}</button>` : ""}` : "";
+    }
+    if (ws.length && !itens.length) {
+      const sai = [this._fModo !== "tudo" ? `<button class="v3-bt" data-a="c2-tira" data-k="t">Buscar em todo o período</button>` : "", this._fQuem !== "Todos" ? `<button class="v3-bt" data-a="c2-tira" data-k="p">Tirar o filtro de ${this._e(this._fQuem)}</button>` : ""].join("");
+      return `${chips}${cab}${prods}<section class="v3-card v3-lista"><div class="v3-vazio">Nada com “${this._e(txt)}” ${this._e(per)}.${sai ? `<div class="c2-sai">${sai}</div>` : ""}</div></section>`;
+    }
+    const lim = this._v2Lim || 120;
+    return `${chips}${cab}${prods}<section class="v3-card v3-lista">${this._v3Lista(itens.slice(0, lim), idx)}
+      ${itens.length > lim ? `<button class="v3-bt v3-mais" data-a="v2-lim">Mostrar mais (${itens.length - lim})</button>` : ""}</section>`;
+  }
+
+  // compras agrupadas por dia, com o total de cada dia (a compra cancelada não conta)
+  _v3Lista(itens, idx) {
+    if (!itens.length || this._v2Aba !== "compras") return super._v3Lista(itens, idx);  // só a tela de Compras muda
+    const hoje = this._finHoje(), ontem = (() => { const x = new Date(); x.setDate(x.getDate() - 1); return `${this._mesDe(x)}-${String(x.getDate()).padStart(2, "0")}`; })();
+    const ano = hoje.slice(0, 4), g = new Map();
+    for (const it of itens) { const k = String(it.c.emissao).slice(0, 10); if (!g.has(k)) g.set(k, []); g.get(k).push(it); }
+    return [...g].map(([k, l]) => {
+      const dt = new Date(k + "T12:00"), nome = k === hoje ? "Hoje" : k === ontem ? "Ontem" : `${dt.getDate()} de ${C2_MESES[dt.getMonth()]}${k.slice(0, 4) !== ano ? ` de ${k.slice(0, 4)}` : ""}`;
+      const sd = l.reduce((s, x) => s + (x.c.cancelado ? 0 : (x.itv ?? x.v) || 0), 0);
+      return `<div class="v3-dia c2-diat"><span>${nome}</span>${l.length > 1 ? `<span class="c2-dtot">${this._brl(sd)}</span>` : ""}</div>${l.map((x) => this._v3Linha(x, idx)).join("")}`;
+    }).join("");
+  }
+
+  // ---------------------------------------------------------------- histórico de preço de um produto (o que era a aba Produtos)
+  _c2ProdPop() {
+    if (!this._c2ProdK) return "";
+    const r = this._c2ProdD, fechar = `<button class="v3-ib c2a-x" data-a="c2-prod-fechar" aria-label="Fechar">✕</button>`;
+    const casca = (h, corpo) => `<div class="v3-pop c2-detp c2p-cpop c2-ppop" role="dialog" aria-modal="true" aria-label="Histórico de preço"><div class="v3-pop-f" data-a="c2-prod-fechar"></div>
+      <div class="v3-pop-c"><div class="v3-pop-h c2a-ph">${h}${fechar}</div><div class="v3-pop-l c2p-cpopc">${corpo}</div></div></div>`;
+    if (!r) { const p = (this._prods || []).find((x) => x.chave === this._c2ProdK); return casca(`<b class="c2a-tit">${this._e(p?.descricao ? p.descricao.charAt(0) + p.descricao.slice(1).toLowerCase() : "Produto")}</b><small class="c2-d c2a-sub">Histórico de preço</small>`, `<div class="c2-carr c2-carrg"><i class="c2-spin" aria-hidden="true"></i>Carregando o histórico…</div>`); }
+    if (r.erro) return casca(`<b class="c2a-tit">Produto</b>`, `<div class="v3-vazio">⚠ ${this._e(r.erro)}</div>`);
+    const R = r.resumo || {}, H = (r.historico || []).filter((e) => e.unit != null), b = (v) => this._brl(v);
+    const cap = (s) => { const x = String(s || "").toLowerCase(); return x.charAt(0).toUpperCase() + x.slice(1); };
+    const dd = (s) => { const x = String(s || "").slice(0, 10); return `${x.slice(8, 10)}/${x.slice(5, 7)}`; };
+    const un = R.un && !/^UN/i.test(R.un) ? ` / ${this._e(R.un.toLowerCase())}` : "";
+    const menor = H.reduce((m, e) => (!m || e.unit < m.unit ? e : m), null), qtd = H.reduce((s, e) => s + (Number(e.qtd) || 0), 0);
+    const lojas = [...new Set(H.map((e) => e.loja))], COR = ["#e08a00", "#3d7bfd", "#16a394", "#e0457b", "#8a5cf6", "#6b7280"], cor = (l) => COR[lojas.indexOf(l) % COR.length];
+    const kpis = `<div class="c2-pk"><div><small>Último preço</small><b>${b(R.ultimo?.unit)}</b><span>${this._e(R.ultimo?.loja || "")} · ${dd(R.ultimo?.data)}</span></div>
+      <div><small>Menor preço</small><b class="c2-desce">${b(menor?.unit)}</b><span>${this._e(menor?.loja || "")} · ${dd(menor?.data)}</span></div>
+      <div><small>Comprado</small><b>${R.vezes}×</b><span>${qtd ? `${this._num(qtd)} ${R.un && !/^UN/i.test(R.un) ? this._e(R.un.toLowerCase()) : qtd === 1 ? "unidade" : "unidades"}` : ""}</span></div>
+      <div><small>Total gasto</small><b>${b(R.gasto)}</b><span>desde ${dd(H[0]?.data)}</span></div></div>`;
+    let graf = "";
+    if (H.length > 1) {  // um ponto por compra, cor por loja, o menor preço em destaque
+      const W = 560, Hh = 150, m = { l: 44, r: 16, t: 16, b: 22 }, ts = H.map((e) => new Date(String(e.data).slice(0, 10) + "T12:00").getTime());
+      const t0 = Math.min(...ts), t1 = Math.max(...ts), us = H.map((e) => e.unit), lo = Math.min(...us), hi = Math.max(...us), pad = Math.max((hi - lo) * 0.15, hi * 0.05, 1);
+      const X = (t) => m.l + (t1 === t0 ? 0.5 : (t - t0) / (t1 - t0)) * (W - m.l - m.r), Y = (v) => m.t + (hi + pad - v) / (hi - lo + 2 * pad) * (Hh - m.t - m.b);
+      const ticks = [lo, (lo + hi) / 2, hi].filter((v, i, a) => a.indexOf(v) === i);
+      graf = `<svg class="c2-pg" viewBox="0 0 ${W} ${Hh}" role="img" aria-label="Preço em cada compra">${ticks.map((v) => `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(v)}" y2="${Y(v)}"/><text x="${m.l - 6}" y="${Y(v) + 4}" text-anchor="end">${this._finCurto ? this._finCurto(v) : v.toFixed(2)}</text>`).join("")}
+        <polyline points="${H.map((e, i) => `${X(ts[i])},${Y(e.unit)}`).join(" ")}"/>${H.map((e, i) => `<circle cx="${X(ts[i])}" cy="${Y(e.unit)}" r="${e === menor ? 7 : 5}" fill="${cor(e.loja)}"${e === menor ? ' class="min"' : ""}/>`).join("")}
+        <text x="${m.l}" y="${Hh - 6}">${dd(H[0].data)}</text><text x="${W - m.r}" y="${Hh - 6}" text-anchor="end">${dd(H[H.length - 1].data)}</text></svg>
+        <div class="c2-pleg">${lojas.map((l) => `<span><i style="background:${cor(l)}"></i>${this._e(l)}</span>`).join("")}${menor ? `<span class="c2-desce">● maior anel = menor preço</span>` : ""}</div>`;
+    }
+    const porLoja = lojas.length > 1 ? `<span class="c2-eb c2a-h">Por mercado</span><div class="c2-plj">${lojas.map((l) => { const e = H.filter((x) => x.loja === l), u = e[e.length - 1]; return `<div><span><i style="background:${cor(l)}"></i>${this._e(l)}</span><small>último ${b(u.unit)} · menor ${b(Math.min(...e.map((x) => x.unit)))}</small></div>`; }).join("")}</div>` : "";
+    const ant = new Map(H.map((e, i) => [e, H[i - 1]])), anoHoje = String(this._finHoje()).slice(0, 4);
+    let anoV = null;
+    const lista = `<div class="c2-phh"><span>Data</span><span>Onde</span><span>Qtd</span><span>Preço${un}</span><span></span></div>` + [...H].reverse().map((e) => {
+      const a = ant.get(e), v = a && a.unit ? (e.unit - a.unit) / a.unit : null, ano = String(e.data).slice(0, 4);
+      const sep = ano !== anoV && (anoV !== null || ano !== anoHoje) ? `<div class="c2-pano">${ano}</div>` : ""; anoV = ano;
+      return `${sep}<button class="c2-phl" data-a="abrir" data-id="${this._e(e.compra)}"><small>${dd(e.data)}</small><span>${this._e(e.loja)}${e.promo ? ' <i class="c2-promo">promo</i>' : ""}</span><small>${e.qtd ? this._num(e.qtd) : ""}</small><b>${b(e.unit)}</b><em class="${v > 0.004 ? "c2-sobe" : v < -0.004 ? "c2-desce" : ""}">${v == null ? "" : Math.abs(v) < 0.005 ? "=" : `${v > 0 ? "▲" : "▼"} ${Math.round(Math.abs(v) * 100)}%`}</em></button>`;
+    }).join("");
+    return casca(`<b class="c2a-tit">${this._e(cap(R.descricao))}</b><small class="c2-d c2a-sub">${this._e([R.tipo, R.secao].filter(Boolean).join(" · ") || "Histórico de preço")}${R.ean ? ` · <span class="c2-ean" title="Código de barras">cód. barras ${this._e(R.ean)}</span>` : R.codigo ? ` · <span class="c2-ean" title="Código do produto na loja (a nota não traz código de barras)">cód. ${this._e(R.codigo)}${R.codigo_loja ? ` (${this._e(String(R.codigo_loja).split(" ")[0])})` : ""}</span>` : ""}</small>`,
+      `${kpis}${graf}${porLoja}<span class="c2-eb c2a-h">Todas as compras <small>toque para abrir</small></span><div class="c2-phist">${lista}</div>`);
+  }
+
+  _c2AbrirProd(k) {
+    if (!k || this._c2ProdK === k) return;
+    this._c2ProdK = k; this._c2ProdD = this._c2ProdCache?.[k] || null;
+    this._c2PoeProd();
+    if (this._c2ProdD) return;
+    this._api({ acao: "produto", chave: k, leve: true }).then((r) => {
+      (this._c2ProdCache ||= {})[k] = r;
+      if (this._c2ProdK === k) { this._c2ProdD = r; this._c2PoeProd(); }
+    }).catch((e) => { if (this._c2ProdK === k) { this._c2ProdD = { erro: e.message || String(e) }; this._c2PoeProd(); } });
+  }
+
+  _c2PoeProd() {  // põe (ou troca) só a janela do produto, sem redesenhar o resto
+    const raiz = this.shadowRoot, velhos = [...(raiz?.querySelectorAll(".c2-ppop") || [])];
+    if (!this._c2ProdK) { velhos.forEach((x) => x.remove()); return; }
+    const tp = document.createElement("template"); tp.innerHTML = this._c2ProdPop().trim();
+    const novo = this._c2Ligar(tp.content.firstElementChild);
+    if (velhos.length) { velhos[0].replaceWith(novo); velhos.slice(1).forEach((x) => x.remove()); } else (raiz?.querySelector(".v3-app") || raiz)?.appendChild(novo);
+  }
+
+  // ficha da compra: embaixo dos itens, o atalho para o histórico de preço de cada produto
+  _v3Cupom(c) {
+    const h = super._v3Cupom(c), ps = (c.itens || []).filter((i) => i.chave && i.unit != null);
+    if (!h || !ps.length || !this._c2Heroi || this._v2Aba !== "compras") return h;  // só a tela de Compras muda
+    const cap = (s) => { const x = String(s || "").toLowerCase(); return x.charAt(0).toUpperCase() + x.slice(1); };
+    const vistos = new Set(), un = ps.filter((i) => !vistos.has(i.chave) && vistos.add(i.chave));
+    return `${h}<div class="c2-hp"><span class="c2-eb">Histórico de preço</span>${un.map((i) => `<button class="c2-hpb" data-a="c2-prod" data-k="${this._e(i.chave)}">${this._e(cap(i.descricao))} ›</button>`).join("")}</div>`;
+  }
+
+  _c2Ligar(n) {  // o v3 liga o toque botão a botão a cada desenho: o que entra depois precisa ser ligado também
+    if (!n) return n;
+    [n, ...n.querySelectorAll("[data-a]")].forEach((e) => { if (e.matches?.("[data-a]") && !e._c2Lig) { e._c2Lig = true; e.addEventListener("click", (ev) => this._clique(ev, e)); } });
+    return n;
+  }
+
+  _c2Buscar() {  // com texto, o período vai para "Todo o período"; sem texto, volta o de antes
+    const v = String(this._v3Busca || "").trim();
+    const foco = () => { const i = this.shadowRoot?.getElementById("v3-busca"); if (i) { i.focus(); const n = i.value.length; try { i.setSelectionRange(n, n); } catch (_) { /* type=search */ } } };
+    if (v && !this._c2PerAntes && this._fModo !== "tudo") { this._c2PerAntes = { modo: this._fModo, mes: this._mes, ano: this._fAno }; this._fModo = "tudo"; this._v2Lim = null; this._v3Parado = true; this._render(); foco(); return; }
+    if (!v && this._c2PerAntes) { this._c2BuscaVolta(); this._v2Lim = null; this._v3Parado = true; this._render(); foco(); return; }
+    const l = this.shadowRoot?.getElementById("v3-lista");
+    if (l) { l.innerHTML = this._v3ComprasCorpo(); l.classList.remove("c2-esp"); this._c2Ligar(l); }
+  }
+
+  _c2BuscaVolta() {  // limpou a busca: o período volta ao que estava antes de buscar
+    const a = this._c2PerAntes;
+    if (!a) return;
+    this._fModo = a.modo; this._mes = a.mes; this._fAno = a.ano; this._c2PerAntes = null;
+  }
+
+  // a linha da compra na busca: mostra o item que fez ela aparecer ("contém: …")
+  // compra cancelada: riscada na lista, fora dos gastos, aguardando o estorno da fatura
+  _v3Status(c, idx, semReemb = false) {
+    if (c.cancelado) return [c.estorno_em ? "Cancelada · estornada" : semReemb ? "Cancelada · aguardando estorno" : "Cancelada", "canc"];
+    return super._v3Status(c, idx, semReemb);
+  }
+
+  _v3Linha(x, idx) {
+    let h = x.c.cancelado ? super._v3Linha({ ...x, v: x.c.valor_nota ?? x.c.valor_pago }, idx).replace('class="v3-it', 'class="v3-it c2-cancit') : super._v3Linha(x.itv != null ? { ...x, v: x.itv } : x, idx);
+    if (x.itv != null && !x.c.cancelado) h = h.replace('</b><em class="v3-st', `</b><small class="c2-nota">nota ${this._brl(x.v)}</small><em class="v3-st`);  // buscou um produto: o valor dele; a nota embaixo
+    if (x.cont) h = h.replace('</small></span>\n      <span class="v3-it-v">', `</small><span class="c2-cont">contém: ${x.cont}</span></span>\n      <span class="v3-it-v">`);
+    return h;
+  }
+
+  _c2Datas(c, dt, q) {
+    // sempre as três, quando existem: quando foi comprado (o pedido, na loja online), quando a nota saiu e quando o cartão cobrou
+    const dd = (s) => { const x = String(s || "").slice(0, 10); return x.length === 10 ? `${x.slice(8, 10)}/${x.slice(5, 7)}/${x.slice(0, 4)}` : ""; };
+    const H = c.datas || {}, cal = String(c.data_compra || c.emissao || "").slice(0, 10);
+    const nota = ["nfe", "nfce", "nfse"].includes(c.origem) || !!c.chave, notaDia = String(c.emissao_nota || c.emissao || "").slice(0, 10);
+    const compraDia = H.pedido || H.compra || cal;
+    const credito = (c.cobrado?.pagamentos || c.pagamentos || c.pago_com || []).some((p) => p.tipo === "Crédito" || /cr[eé]dito/i.test(String(p.forma || "")));
+    const num = (c.pedido_resumo?.partes || []).find((x) => x.compra === c.id)?.numero || c.pedido?.numero || "";
+    const cidade = c.loja?.cidade ? ` · ${this._e(c.loja.cidade)}` : "";
+    const linhas = [["Data da compra", `${dd(compraDia)}${!H.pedido && !H.compra && !c.data_compra && q?.hora ? ` · ${q.hora}` : ""}`]];
+    if (nota && notaDia) linhas.push(["Nota fiscal emitida", `${dd(notaDia)}${cidade}`]);
+    if (H.cobranca) linhas.push(["Cobrança no cartão", `${dd(H.cobranca)} <span class="c2-okt">✓ na fatura</span>`]);
+    else if (credito) linhas.push(["Cobrança no cartão", `<span class="c2-d">aguardando a fatura do banco</span>`]);
+    if (num) linhas.push(["Pedido nº", `<b class="c2-pnum">${this._e(num)}</b><button class="v3-link" data-a="c2-copiar" data-k="${this._e(num)}">${this._c2Copiado === num ? "Copiado ✓" : "Copiar"}</button>`]);
+    if (!nota && !H.cobranca && !credito && !num && cidade) linhas[0][1] += cidade;
+    if (c.cancelado) linhas.push(["Cancelada em", `${dd(c.cancelado.em)} ${c.estorno_em ? `<span class="c2-okt">✓ estornada na fatura · ${dd(c.estorno_em)}</span>` : `<span class="c2-d">aguardando o estorno na fatura</span>`}`]);
+    const canc = c.cancelado
+      ? `<button class="lnk c2-canc-lnk" data-a="c2-canc-desf">Desfazer cancelamento</button>`
+      : this._c2Canc === c.id
+        ? `<div class="v3-excl c2-canc-conf" role="alertdialog" aria-label="Compra cancelada"><b>Esta compra foi cancelada?</b><span class="fs">${this._e(c.loja_curta || "")} · ${this._brl(c.valor_pago)}. Ela sai dos gastos e fica aguardando o estorno, que a fatura do banco traz depois.${(c.pedido_resumo?.partes || []).length > 1 ? " As outras partes deste pedido continuam valendo." : ""}</span>
+            <span class="v3-gacoes"><button class="btn perigo" data-a="c2-canc-sim">Sim, foi cancelada</button><button class="btn" data-a="c2-canc-nao">Voltar</button></span></div>`
+        : `<button class="lnk c2-canc-lnk" data-a="c2-canc">Compra cancelada?</button>`;
+    return `<dl class="c2-datas">${linhas.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl>${canc}`;
+  }
+
+
+
+  _c2Mais(d, n) { const x = new Date(d + "T12:00"); x.setDate(x.getDate() + n); return `${this._mesDe(x)}-${String(x.getDate()).padStart(2, "0")}`; }
+  _c2NomeCartao(f) { const k = (this._fFin?.cartoes || []).find((y) => y.id === f.cartao); return k ? this._finNomeCartao(k) : "do cartão"; }
+
+  // "▲ 6%": os Gastos do dia a dia (sem contas e sem bens duráveis) contra o normal dos últimos 12 meses até este dia
+  _c2Tend() {
+    if (this._fModo !== "mes") return null;
+    const lstC = this._finFiltradas().filter((l) => !l.c.conta), tot = lstC.reduce((s, l) => s + l.valor, 0);
+    const dia = tot - lstC.filter((l) => this._finBem(l)).reduce((s, l) => s + l.valor, 0), t = this._finTipico(true, true);
+    if (!(t?.valor > 50) || tot < 0.004) return null;
+    const v = (dia - t.valor) / t.valor, sobe = v > 0;
+    return { cls: sobe ? "sobe" : "desce", txt: `${sobe ? "▲" : "▼"} ${Math.round(Math.abs(v) * 100)}%`,
+      tit: `dia a dia ${sobe ? "acima" : "abaixo"} do normal${t.ate ? " para esta altura do mês" : ""} (${this._brl(t.valor)})` };
+  }
+
+  // régua: cada vencimento é um ponto (quadrado = fatura, círculo = conta); a até 3 dias um do outro viram um grupo
+  // régua dos vencimentos: até 30 dias, um ponto por dia; 60 e 90 dias, dias a até 3 dias de distância juntos ("8/9/12",
+  // "25 a 28/11"); 12 meses, um ponto por mês. Se dois rótulos encostam, um vai para cima da linha. Tocar abre a janela.
+  _c2Regua(itens, ini, rot, comHoje, dias = 30) {
+    if (!itens.length) return "";
+    const off = (d) => Math.round((new Date(d + "T12:00") - new Date(ini + "T12:00")) / 864e5), dm = (d) => `${d.slice(8, 10)}/${d.slice(5, 7)}`;
+    const porMes = dias > 90, junta = dias > 30 ? 3 : 0, g = [];
+    for (const i of itens) {
+      const u = g[g.length - 1], d = i.x.vence;
+      if (u && (porMes ? d.slice(0, 7) === u.ini.slice(0, 7) : off(d) - off(u.ini) <= junta && d.slice(0, 7) === u.ini.slice(0, 7))) { u.l.push(i); u.fim = d; }
+      else g.push({ ini: d, fim: d, l: [i] });
+    }
+    for (const x of g) {
+      if (porMes) { x.rot = `${C2_MESES[Number(x.ini.slice(5, 7)) - 1].slice(0, 3)}/${x.ini.slice(2, 4)}`; continue; }
+      const ds = [...new Set(x.l.map((i) => Number(i.x.vence.slice(8, 10))))], mes = x.ini.slice(5, 7);
+      x.rot = ds.length === 1 ? dm(x.ini) : ds.length === 2 ? `${ds[0]}/${ds[1]}/${mes}` : `${ds[0]} a ${ds[ds.length - 1]}/${mes}`;
+    }
+    g.forEach((x, n) => { x.pos = porMes ? (n + 0.5) / g.length * 100 : Math.min(100, ((off(x.ini) + off(x.fim)) / 2) / dias * 100); x.a = porMes ? n * 99 : (off(x.ini) + off(x.fim)) / 2; });
+    const folga = porMes ? -1 : (this._v2Largo ? 1 : 2) * (dias <= 30 ? 2 : dias <= 60 ? 3 : 5);
+    let ultB = -999, ultC = -999;
+    for (const x of g) { if (porMes || x.a - ultB > folga) { x.alt = false; ultB = x.a; } else if (x.a - ultC > folga) { x.alt = true; ultC = x.a; } else x.so = true; }
+    const tot = itens.reduce((s, i) => s + i.valor, 0), ab = this._c2Rg?.[rot], mil = (v) => `${(v / 1000).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} mil`;
+    const marcas = g.map((x, n) => {
+      const v = x.l.reduce((s, i) => s + i.valor, 0), perto = comHoje && !porMes && off(x.ini) <= 7, tipos = [...new Set(x.l.map((i) => (i.x.tipo === "fatura" ? "f" : "k")))];
+      return `<button class="c2-rm${perto ? " perto" : ""}${ab === n ? " on" : ""}${x.alt ? " alt" : ""}${x.so ? " so" : ""}" data-a="c2-rg" data-k="${this._e(rot)}|${n}" style="left:${x.pos.toFixed(2)}%" aria-haspopup="dialog" aria-label="${x.rot}: ${this._brl(v)}, ${x.l.length} ${x.l.length === 1 ? "item" : "itens"}">
+        <span class="c2-ric">${tipos.map((tp) => `<i class="${tp}"></i>`).join("")}</span><span class="c2-rd">${x.rot}</span><b>${porMes ? mil(v) : this._brl(v)}</b></button>`;
+    }).join("");
+    const sem = porMes ? "" : [7, 14, 21, 28, 35, 42, 49, 56, 63, 70, 77, 84].filter((s) => s < dias).map((s) => `<i class="c2-rt" style="left:${(s / dias * 100).toFixed(2)}%"></i>`).join("");
+    if (ab != null && g[ab]) {
+      const x = g[ab], v = x.l.reduce((s, i) => s + i.valor, 0);
+      this._c2PopRg = `<div class="v3-pop" role="dialog" aria-modal="true" aria-label="Vencimentos ${x.rot}"><div class="v3-pop-f" data-a="c2-rg-fechar"></div>
+        <div class="v3-pop-c"><div class="v3-pop-h"><span><b>Vence ${porMes ? `em ${C2_MESES[Number(x.ini.slice(5, 7)) - 1]}` : `em ${x.rot}`}</b><small>${x.l.length} ${x.l.length === 1 ? "item" : "itens"} · ${this._brl(v)}</small></span>
+          <button class="v3-ib" data-a="c2-rg-fechar" aria-label="Fechar">✕</button></div>
+        <div class="v3-pop-l c2-rl">${x.l.map((i) => {
+          const nome = i.x.tipo === "fatura" ? `Fatura ${this._c2NomeCartao(i.x)}` : i.x.nome, ac = i.x.previsto ? "" : ` data-a="f-conta" data-k="${this._e(i.x.id)}"`;
+          return `<${ac ? "button" : "div"} class="c2-rli"${ac}><span><i class="${i.x.tipo === "fatura" ? "f" : "k"}"></i>${this._e(nome)} <small>· ${dm(i.x.vence)}${i.x.previsto ? (i.x.media ? " (previsto · média)" : " (previsto)") : ""}</small></span><b>${this._brl(i.valor)}</b>${ac ? `<span class="c2-rla">Abrir ›</span>` : ""}</${ac ? "button" : "div"}>`;
+        }).join("")}</div></div></div>`;
+    }
+    const largo = !this._v2Largo && dias > 30;  // celular com período longo: a régua fica mais larga e desliza para o lado
+    return `<div class="c2-rg"><div class="c2-rcab"><span class="c2-eb">${rot}</span><span class="c2-d">${largo ? "arraste para o lado ↔ · " : ""}${itens.length} ${itens.length === 1 ? "vencimento" : "vencimentos"} · <b>${this._brl(tot)}</b></span></div>
+      <div class="c2-rrol${largo ? " larga" : ""}"><div class="c2-rtr${porMes ? " mes" : ""}"><span class="c2-rli0"></span>${sem}${comHoje && !porMes ? `<span class="c2-rh">hoje</span>` : ""}${marcas}</div></div>
+      <div class="c2-rleg"><span><i class="f"></i>fatura de cartão</span><span><i class="k"></i>conta fixa</span>${comHoje && !porMes ? "<span>mais forte = vence em até 7 dias</span>" : ""}</div></div>`;
+  }
+
+  // ---------------------------------------------------------------- Cartões (parte 3)
+  // Duas vistas, a escolha fica guardada por pessoa: ▤ Empilhados (a carteira de hoje: faixas com banco e valor, o
+  // escolhido inteiro) e ▥ Lado a lado (o do meio grande, os vizinhos atrás, menores). Detalhes do escolhido ao lado.
+  _c2Vista() {
+    if (this._c2VistaMem) return this._c2VistaMem;
+    try { this._c2VistaMem = localStorage.getItem(`cf2-vista-${this._hass?.user?.id || "x"}`) || "carteira"; } catch (e) { this._c2VistaMem = "carteira"; }
+    return this._c2VistaMem;
+  }
+
+  _v3Cartoes() {
+    const velho = super._v3Cartoes(), cards = this._v3CartoesLista;
+    if (!cards?.length) return velho;
+    const F = this._fFin, hoje = F.hoje, b = (v) => this._brl(v), vista = this._c2Vista(), modo = this._fModo;
+    const i = Math.max(0, this._fCartLista.indexOf(this._fCartSel)), sel = cards[i];
+    // o cartão em pé (se houver) é o mais alto na carteira: guarda qual é, para medir a altura máxima antes de trocar
+    this._c2CardsMed = cards; this._c2VertIdx = cards.findIndex((c) => / vert(\s|$)/.test((this._finCartaoFace(c.k, c.x).match(/class="([^"]*fcface[^"]*)"/) || [])[1] || ""));
+    const tot = cards.reduce((s, c) => s + (c.x ? (c.x.a_pagar ?? c.x.total) || 0 : 0), 0);
+    const atual = modo === "mes" && this._mes === hoje.slice(0, 7);  // mês atual: olha para frente (a próxima a pagar)
+    const tit = atual ? "Cartões · próximas faturas" : modo === "mes" ? `Cartões · fatura de ${C2_MESES[Number(this._mes.slice(5, 7)) - 1].toLowerCase()}` : `Cartões · ${modo === "ano" ? this._fAno : "desde o início"}`;
+    // a que venceu neste mês (já paga), numa linha pequena embaixo do cartão
+    const dmA = (s) => `${String(s).slice(8, 10)}/${String(s).slice(5, 7)}`;
+    // selo de cada cartão: em que pé está a fatura que aparece
+    const selo = (x) => {
+      if (!x) return "";
+      if (x.gasto) return `<em class="c2-sl mut">gasto do mês</em>`;
+      if (x.pago) return `<em class="c2-sl ok">✓ paga</em>`;
+      if (x.vence < hoje) return `<em class="c2-sl des">vencida</em>`;
+      if (x.fecha && x.fecha < hoje) return `<em class="c2-sl av">fechada · a pagar</em>`;
+      return `<em class="c2-sl ab">aberta${x.fecha ? ` · fecha ${dmA(x.fecha)}` : ""}</em>`;
+    };
+    const seloSel = sel ? `<div class="c2-slf">${selo(sel.x)}</div>` : "";
+    const antesH = sel?.antes ? `<div class="c2-antes">${C2_MESES[Number(sel.antes.vence.slice(5, 7)) - 1].slice(0, 3)}: <b>${b(sel.antes.gasto_mes ?? sel.antes.total)}</b> ${sel.antes.pago ? `<span class="c2-okt">✓ paga${sel.antes.pago?.em ? ` em ${dmA(String(sel.antes.pago.em).slice(0, 10))}` : ""}</span>` : "a pagar"}</div>` : "";
+    const troca = `<span class="c2-vis" role="group" aria-label="Como mostrar os cartões"><button data-a="c2-vista" data-k="carteira" aria-pressed="${vista === "carteira"}">▤ Empilhados</button><button data-a="c2-vista" data-k="fila" aria-pressed="${vista === "fila"}">▥ Lado a lado</button></span>`;
+    let frente;
+    if (vista === "fila") {
+      const faces = cards.map((c, j) => {
+        const o = j - i, a = Math.abs(o);
+        return `<div class="c2-cf${o === 0 ? " on" : ""}" ${o === 0 ? "" : `data-a="f-cart-sel" data-k="${this._e(c.k.id)}" role="button" tabindex="0"`} aria-label="${this._e(this._finNomeCartao(c.k))}"
+          style="--o:${o};--a:${a};z-index:${20 - a};${a > 2 ? "opacity:0;pointer-events:none;" : ""}">${this._finCartaoFace(c.k, c.x)}</div>`;
+      }).join("");
+      const ant = cards[i - 1]?.k.id, prox = cards[i + 1]?.k.id;
+      frente = `<div class="c2-leque"><div class="c2-palco">${faces}</div><div class="c2-navcc">
+        <button class="c2-seta" ${ant ? `data-a="f-cart-sel" data-k="${this._e(ant)}"` : "disabled"} aria-label="Cartão anterior">${C2_ICO.esq}</button>
+        <span class="c2-pts">${cards.map((_, j) => `<i class="${j === i ? "on" : ""}"></i>`).join("")}</span>
+        <button class="c2-seta" ${prox ? `data-a="f-cart-sel" data-k="${this._e(prox)}"` : "disabled"} aria-label="Próximo cartão">${C2_ICO.dir}</button></div>${seloSel}${antesH}</div>`;
+    } else {
+      const tp = document.createElement("template"); tp.innerHTML = this._finPilha(cards, i);
+      for (const f of tp.content.querySelectorAll(".fpk[data-k]")) { const c = cards.find((y) => y.k.id === f.getAttribute("data-k")); const vazio = f.querySelector("span:not([class])"); if (c && vazio) vazio.innerHTML = selo(c.x); }
+      frente = `<div class="c2-cart">${tp.innerHTML}${seloSel}${antesH}</div>`;
+    }
+    return `<section class="v3-card c2-cc"><div class="v3-hd"><h2>${tit}</h2><span class="c2-cch"><span class="c2-d">${cards.length} ${cards.length === 1 ? "cartão" : "cartões"} · <b>${b(tot)}</b></span>${troca}</span></div>
+      <div class="c2-ccx">${frente}<div class="c2-dets">${cards.map((c, j) => this._c2Detalhe(c).replace('<div class="c2-det">', `<div class="c2-det${j === i ? " on" : ""}"${j === i ? "" : ' aria-hidden="true"'}>`)).join("")}</div></div></section>`;
+  }
+
+  _c2Detalhe({ k, x }) {
+    const F = this._fFin, hoje = F.hoje, b = (v) => this._brl(v), dm = (s) => `${s.slice(8, 10)}/${s.slice(5, 7)}`, nome = this._e(this._finNomeCartao(k));
+    if (!x) return `<div class="c2-det"><div class="c2-dt"><b>${nome}</b></div><span class="c2-d">Sem fatura neste período.</span></div>`;
+    if (x.gasto) return `<div class="c2-det"><div class="c2-dt"><b>${nome}</b><span class="c2-selo mut">${x.n} ${x.n === 1 ? "compra" : "compras"}</span></div>
+      <span class="c2-d">${this._e(x.rotulo || "Gasto no período")}</span><dl class="c2-dl"><div class="forte"><dt>Total</dt><dd>${b(x.total)}</dd></div></dl>
+      <button class="c2-abrir" data-a="${x.acao || "v2-cart"}" data-k="${this._e(k.id)}">Ver compras ›</button></div>`;
+    const ant = x.antecipado || (x.antecipacoes_banco || x.antecipacoes || []).reduce((s, a) => s + (a.valor || 0), 0), falta = x.pago ? 0 : x.a_pagar ?? Math.max(0, x.total - ant);
+    const fechada = x.fecha && x.fecha < hoje;
+    const [sc, st] = x.pago ? ["ok", x.banco ? "Paga · bate com o banco" : "Paga"] : x.vence < hoje ? ["des", "Vencida"] : fechada ? ["av", "Fechada · a pagar"] : ["mut", "Aberta"];
+    const anterior = (F.faturas || []).filter((y) => y.cartao === x.cartao && y.vence < x.vence).sort((a, c) => a.vence.localeCompare(c.vence)).pop();
+    const iniC = anterior?.fecha ? this._c2Mais(anterior.fecha, 1) : null;
+    // de onde vem o valor: a fatura do banco já traz a divisão (por_mes); a calculada, pelas compras lançadas
+    let compras = 0, parc = 0, estornos = 0, tarifas = 0;
+    if (x.por_mes) { for (const [kk, v] of Object.entries(x.por_mes)) { if (/^\d{4}-\d{2}$/.test(kk)) compras += v; else if (kk === "parc") parc += v; else if (kk === "estornos") estornos += v; else if (kk === "tarifas") tarifas += v; } }
+    else for (const i of x.itens || []) { const v = i.valor || 0; if (v < 0) estornos += v; else if ((i.parcela || 1) > 1) parc += v; else compras += v; }
+    const dl = [];
+    if (anterior) dl.push([`Fatura anterior <span class="c2-okt">${anterior.pago ? `paga${anterior.pago?.em ? ` em ${dm(String(anterior.pago.em).slice(0, 10))}` : ""} ✓` : "a pagar"}</span>`, b(anterior.total)]);
+    dl.push([x.pago || fechada ? "Compras do ciclo" : "Compras até agora", b(compras)]);
+    if (parc > 0.004) dl.push(["Parcelas de compras antigas", b(parc)]);
+    if (tarifas > 0.004) dl.push(["Tarifas e encargos", b(tarifas)]);
+    if (estornos < -0.004) dl.push(["Estornos", `− ${b(-estornos)}`]);
+    if (ant > 0.004) dl.push(["Antecipado", `− ${b(ant)}`]);
+    const totRot = x.pago ? "Fatura (paga)" : fechada ? "Fatura a pagar" : "Falta pagar até agora";
+    let ciclo = "";
+    if (!x.pago && iniC && x.fecha && hoje <= x.fecha) {
+      const tot = (new Date(x.fecha) - new Date(iniC)) / 864e5 || 1, foi = Math.max(0, Math.min(1, (new Date(hoje) - new Date(iniC)) / 864e5 / tot));
+      ciclo = `<div class="c2-barc"><u style="width:${(foi * 100).toFixed(1)}%"></u></div><span class="c2-d">${Math.round(foi * 100)}% do ciclo · faltam ${Math.round((1 - foi) * tot)} dias para fechar</span>`;
+    }
+    return `<div class="c2-det"><span class="c2-eb">Extrato do ciclo</span><div class="c2-dt"><b>${nome}</b><span class="c2-selo ${sc}">${st}</span></div>
+      <span class="c2-d">${iniC && x.fecha ? `Ciclo ${dm(iniC)} a ${dm(x.fecha)} · ` : x.fecha ? `fecha ${dm(x.fecha)} · ` : ""}vence ${dm(x.vence)}</span>${ciclo}
+      <dl class="c2-dl">${dl.map(([a, v]) => `<div><dt>${a}</dt><dd>${v}</dd></div>`).join("")}<div class="forte tot"><dt>${totRot}</dt><dd>${b(x.pago ? x.total : falta)}</dd></div></dl>
+      <button class="c2-abrir" data-a="f-conta" data-k="${this._e(x.id)}">Abrir fatura ›</button></div>`;
+  }
+
+  // ---------------------------------------------------------------- Calendário (parte 4)
+  // cor do dia pelo gasto; valor exato; bolinhas de quem gastou no canto de cima, uma embaixo da outra; tocar abre as compras
+  _v3Calendario(lst, idx) {
+    const [a, m] = this._mes.split("-").map(Number), dias = new Date(a, m, 0).getDate(), ini = (new Date(a, m - 1, 1).getDay() + 6) % 7;
+    const hoje = this._finHoje(), porDia = {}, valDia = {};
+    for (const l of lst) { const k = String(l.c.emissao).slice(0, 10), q = l.c.quem; if (q) (porDia[k] ||= {})[q] = (porDia[k]?.[q] || 0) + (l.valor || 0); valDia[k] = (valDia[k] || 0) + (l.valor || 0); }
+    const mx = Math.max(1, ...Object.values(valDia)), sel = this._v3Dia && this._v3Dia.startsWith(this._mes) ? this._v3Dia : null;
+    const cel = [];
+    for (let i = 0; i < ini; i++) cel.push(`<span class="c2-vz"></span>`);
+    for (let d = 1; d <= dias; d++) {
+      const k = `${this._mes}-${String(d).padStart(2, "0")}`, v = valDia[k] || 0, fut = k > hoje, q = fut || v < 0.004 ? 0 : Math.round(Math.sqrt(v / mx) * 80);
+      const ps = Object.entries(porDia[k] || {}).sort((a, c) => c[1] - a[1]).map(([q]) => q);  // quem gastou mais no dia vem primeiro
+      cel.push(`<button class="c2-dia${fut ? " fut" : ""}${k === hoje ? " hoje" : ""}${q > 50 ? " forte" : ""}${k === sel ? " sel" : ""}" style="--q:${q}%" data-a="v3-dia" data-k="${k}" ${fut ? "disabled" : ""}
+        aria-label="${d}: ${v > 0.004 ? this._brl(v) : "sem compras"}${ps.length ? `, ${ps.join(", ")}` : ""}"><span class="c2-dcab"><span>${d}</span>${ps.length ? `<span class="c2-pp">${ps.map((p) => `<i style="background:${this._cor(p)}"></i>`).join("")}</span>` : ""}</span>
+        ${v > 0.004 ? `<small>${v.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</small>` : ""}</button>`);
+    }
+    while (cel.length < 42) cel.push(`<span class="c2-vz"></span>`);  // sempre 6 semanas: a altura não muda de um mês para outro
+    const ps = [...new Set(lst.map((l) => l.c.quem))].filter(Boolean);
+    const velho = super._v3Calendario(lst, idx), pop = velho.includes('class="v3-pop"') ? velho.slice(velho.indexOf('<div class="v3-pop"'), velho.lastIndexOf("</section>")) : "";
+    return `<section class="v3-card c2-cal"><div class="v3-hd"><h2>Gastos por dia</h2><span class="c2-quem">${ps.map((p) => `<span><i style="background:${this._cor(p)}"></i>${this._e(p)}</span>`).join("")}</span></div>
+      <div class="c2-semana">${C2_SEMANA.map((s) => `<span>${s}</span>`).join("")}</div><div class="c2-dias">${cel.join("")}</div>
+      <div class="c2-esc"><span class="c2-escm">menos</span>${[0, 20, 40, 60, 80].map((q) => `<b style="--q:${q}%"></b>`).join("")}<span>mais</span></div>${pop}</section>`;
+  }
+
+  // ---------------------------------------------------------------- Para onde foi (5 maiores)
+  _v3Onde(lst, total) {
+    const por = Object.entries(this._finSomaPor(lst, (l) => l.area)).filter(([, v]) => v > 0.004).sort((x, y) => y[1] - x[1]);
+    if (!por.length) return "";
+    const tot = por.reduce((s, [, v]) => s + v, 0), mx = por[0][1];
+    return `<section class="v3-card c2-onde"><div class="v3-hd"><h2>Para onde foi</h2><button class="v3-link" data-a="v3-menu" data-k="gastos">Todas as áreas ›</button></div>
+      ${por.slice(0, 6).map(([ar, v]) => { const c = this._finInfo(ar).cor; return `<button class="c2-ar" data-a="v3-area-ir" data-k="${this._e(ar)}"><span class="c2-arn"><i style="background:${c}"></i>${this._e(ar)}</span><span class="c2-arp">${Math.round(v / tot * 100)}%</span><b>${this._brl(v)}</b><i class="c2-arb"><u style="width:${(v / mx * 100).toFixed(1)}%;background:${c}"></u></i></button>`; }).join("")}
+      ${por.length > 6 ? `<span class="c2-d">+ ${por.length - 6} ${por.length - 6 === 1 ? "área" : "áreas"} · ${this._brl(por.slice(6).reduce((s, [, v]) => s + v, 0))}</span>` : ""}</section>`;
+  }
+
+  // ---------------------------------------------------------------- Mês a mês: estou gastando acima ou abaixo do normal?
+  // Uma barra por mês com os Gastos (Pix/débito, contas, cartão), o valor em cima, o eixo com valores e a linha da média
+  // dos meses fechados; o mês mais de 10% acima fica em âmbar. Os meses que vêm: o já comprometido (listrado).
+  _v3MesAMes(grande) {
+    if (grande || !this._fFin) return super._v3MesAMes(grande);
+    // dois jeitos de ver: Gastos (o que consumiu, parcelado inteiro no mês da compra) e Pagamentos (o que saiu da conta,
+    // parcela por parcela; os 3 meses à frente são o que já vai sair). As colunas são as mesmas nos dois.
+    const modo = this._c2MmModo || "p", pag = modo === "p";  // abre em Pagamentos: as 15 colunas cheias (os 3 meses à frente são o que já vai sair)
+    const hoje = this._finHoje(), mesHoje = hoje.slice(0, 7), mil = (v) => `${(v / 1000).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} mil`;
+    const meses = Array.from({ length: 15 }, (_, i) => this._finSomaMes(mesHoje, i - 11));  // 12 meses até hoje + 3 à frente
+    const porM = {};
+    if (!pag) for (const l of this._finLinhas()) if (this._finDaPessoa(l)) { const m = String(l.c.emissao).slice(0, 7); (porM[m] ||= []).push(l); }
+    const A = this._c2APagar(), fut = {};
+    for (const i of A.itens) { const m = i.x.vence.slice(0, 7); if (m > mesHoje) { const f = (fut[m] ||= { k: 0, c: 0 }); f[i.x.tipo === "fatura" ? "c" : "k"] += i.valor; } }
+    const dados = meses.map((m) => {
+      if (m > mesHoje) return pag ? { m, a: (fut[m]?.k || 0) + (fut[m]?.c || 0), ak: fut[m]?.k || 0, ac: fut[m]?.c || 0 } : { m, vazio: true };
+      const o = pag ? this._c2Pagamentos([`${m}-01`, `${this._finSomaMes(m, 1)}-01`]) : this._c2Gastos(porM[m] || []);
+      return { m, k: o.k, v: o.v, c: o.c + (o.s || 0), total: o.total, hoje: m === mesHoje };
+    });
+    const fech = dados.filter((d) => d.total != null && !d.hoje && d.total > 0.004), media = fech.length ? fech.reduce((s, d) => s + d.total, 0) / fech.length : 0;
+    const maior = Math.max(1, ...dados.map((d) => d.a ?? d.total ?? 0)), passo = maior > 20000 ? 10000 : 5000, topo = Math.ceil(maior * 1.12 / passo) * passo, y = (v) => (100 - v / topo * 100).toFixed(2);
+    const marcas = []; for (let v = 0; v <= topo; v += passo) marcas.push(v);
+    const nm = (m) => C2_MESES[Number(m.slice(5, 7)) - 1].slice(0, 3), nmL = (m) => C2_MESES[Number(m.slice(5, 7)) - 1];
+    const eixo = marcas.map((v) => `<span class="c2-my" style="top:${y(v)}%">${v ? `${v / 1000} mil` : "0"}</span>`).join("");
+    const grade = `<div class="c2-marea">${marcas.map((v) => `<i class="c2-mgl" style="top:${y(v)}%"></i>`).join("")}${media ? `<i class="c2-mmed" style="top:${y(media)}%"></i><span class="c2-mmedt" style="top:${y(media)}%">média ${mil(media)}</span>` : ""}</div>`;
+    const pct = (v) => (v / topo * 100).toFixed(2);
+    const barras = dados.map((d) => {
+      if (d.vazio) return `<span class="c2-mmc vz" aria-hidden="true"><span class="c2-mmb"></span><small>${nm(d.m)}</small></span>`;
+      if (d.a != null) {
+        const dif = media ? (d.a - media) / media : 0, cls = dif > 0.1 ? " acima" : "";
+        return `<button class="c2-mmc" data-a="v2-per-mes" data-k="${d.m}" title="${nmL(d.m)}: já vai sair ${this._brl(d.a)} · contas ${this._brl(d.ak)} · faturas ${this._brl(d.ac)}${media ? ` · ${dif >= 0 ? "+" : ""}${Math.round(dif * 100)}% da média` : ""}"><span class="c2-mmb"><span class="c2-mmv f${cls}" style="bottom:${pct(d.a)}%">${d.a ? mil(d.a) : ""}</span><u class="a" style="height:${pct(d.a)}%"></u></span><small>${nm(d.m)}</small></button>`;
+      }
+      const dif = media ? (d.total - media) / media : 0, cls = !d.hoje && dif > 0.1 ? " acima" : "";
+      return `<button class="c2-mmc${d.m === this._mes && this._fModo === "mes" ? " sel" : ""}" data-a="v2-per-mes" data-k="${d.m}" title="${nmL(d.m)}: ${pag ? "pagamentos" : "gastos"} ${this._brl(d.total)}${d.hoje ? " (até hoje)" : ""}${media ? ` · ${dif >= 0 ? "+" : ""}${Math.round(dif * 100)}% da média` : ""} · contas ${this._brl(d.k)} · Pix/débito ${this._brl(d.v)} · ${pag ? "faturas" : "cartão"} ${this._brl(d.c)}">
+        <span class="c2-mmb"><span class="c2-mmv${cls}" style="bottom:${pct(d.total)}%">${d.total > 0.004 ? mil(d.total) : ""}</span><span class="c2-pil" style="height:${pct(d.total)}%"><u style="flex:${d.c.toFixed(2)};background:var(--c2-cartao)"></u><u style="flex:${d.v.toFixed(2)};background:var(--c2-vista)"></u><u style="flex:${d.k.toFixed(2)};background:var(--c2-contas)"></u></span></span>
+        <small>${nm(d.m)}${d.hoje ? "·" : ""}</small></button>`;
+    }).join("");
+    const tem = (k) => dados.some((d) => (d[k] || 0) > 0.004 || (k === "k" && (d.ak || 0) > 0.004) || (k === "c" && (d.ac || 0) > 0.004));  // legenda: só o que existe na janela
+    const troca = `<span class="c2-vis" role="group" aria-label="O que mostrar"><button data-a="c2-mm" data-k="g" aria-pressed="${!pag}">Gastos</button><button data-a="c2-mm" data-k="p" aria-pressed="${pag}">Pagamentos</button></span>`;
+    const rodape = pag ? `pagamentos de ${nm(meses[0])}/${meses[0].slice(2, 4)} a ${nm(mesHoje)}/${mesHoje.slice(2, 4)} · já vai sair até ${nm(meses[14])}/${meses[14].slice(2, 4)}`
+      : `gastos de ${nm(meses[0])}/${meses[0].slice(2, 4)} a ${nm(mesHoje)}/${mesHoje.slice(2, 4)} · parcelado conta inteiro no mês da compra`;
+    return `<section class="v3-card c2-mm"><div class="v3-hd"><h2>Mês a mês</h2>${troca}</div>
+      <div class="c2-mrol"><div class="c2-mmg2"><div class="c2-meixo">${eixo}</div><div class="c2-mcols">${grade}${barras}</div></div></div>
+      <div class="c2-mmpe"><div class="c2-mml">${tem("k") ? `<span><i style="background:var(--c2-contas)"></i>Contas fixas</span>` : ""}${tem("v") ? `<span><i style="background:var(--c2-vista)"></i>Pix/débito</span>` : ""}${tem("c") ? `<span><i style="background:var(--c2-cartao)"></i>${pag ? "Faturas" : "Cartão"}</span>` : ""}${media ? `<span><i class="med"></i>média dos meses fechados</span>` : ""}${pag && dados.some((d) => (d.a || 0) > 0.004) ? `<span><i class="a"></i>já vai sair</span>` : ""}<span><b class="c2-amb">valor em âmbar</b> = mais de 10% acima da média</span></div>
+        <span class="c2-d c2-mmrod">${rodape}</span></div></section>`;
+  }
+
+  // ---------------------------------------------------------------- arrastar os cartões (Lado a lado)
+  // segurar e arrastar (mouse ou dedo) gira a fila ao vivo; ao soltar, para no cartão mais perto. Arrastou: o toque não
+  // vale como clique (não abre nada). Um toque sem arrastar num cartão do lado traz ele para o meio.
+  // atualizar a página (F5) volta para onde estava: a aba, o período, a pessoa, o cartão e a rolagem (só nesta aba do
+  // navegador: sessionStorage)
+  _c2Chave() { return `cf2-onde-${this._hass?.user?.id || "x"}`; }
+  _c2Guardar() {
+    if (!this._c2Restaurado) return;
+    try {
+      const rol = this._c2Rolar(this), y = rol === window ? window.scrollY : rol.scrollTop;
+      sessionStorage.setItem(this._c2Chave(), JSON.stringify({ y, aba: this._v2Aba, modo: this._fModo, mes: this._mes, ano: this._fAno, quem: this._fQuem, cart: this._fCartSel }));
+    } catch (e) { /* só a lembrança */ }
+  }
+  _c2Voltar() {
+    if (this._c2Lido) return;
+    this._c2Lido = true;
+    try { this._c2Onde = JSON.parse(sessionStorage.getItem(this._c2Chave()) || "null"); } catch (e) { this._c2Onde = null; }
+    const o = this._c2Onde;
+    if (!o) { this._c2Restaurado = true; return; }
+    if (o.aba) this._v2Aba = o.aba;
+    if (o.modo) this._fModo = o.modo;
+    if (o.mes) this._mes = o.mes;
+    if (o.ano) this._fAno = o.ano;
+    if (o.quem) this._fQuem = o.quem;
+    if (o.cart) this._fCartSel = o.cart;
+  }
+
+  _render(...a) {
+    if (this._hass) this._c2Voltar();
+    const r = super._render(...a);
+    if (!this._c2Restaurado && this._c2Onde && this._fFin) {  // os dados chegaram: rola até onde estava (tenta até a página ter altura)
+      this._c2Restaurado = true;
+      const y = this._c2Onde.y || 0;
+      let n = 0;
+      const vai = () => { const rol = this._c2Rolar(this); rol.scrollTo(0, y); const at = rol === window ? window.scrollY : rol.scrollTop; if (Math.abs(at - y) > 2 && ++n < 20) setTimeout(vai, 100); };
+      requestAnimationFrame(vai);
+    }
+    this._c2Ouvir();
+    {  // popups (janelas) ficam no fim da página: nenhum bloco de baixo passa por cima delas ao rolar
+      const app = this.shadowRoot?.querySelector(".v3-app");
+      if (app) for (const pp of this.shadowRoot.querySelectorAll('.v3-pop[role="dialog"]')) if (pp.parentElement !== app) app.appendChild(pp);
+    }
+    { const w = this.shadowRoot?.querySelector(".c2p-rowwrap"), r = w?.querySelector(".c2p-row"); if (r) w.classList.toggle("sobra", r.scrollWidth > r.clientWidth + 4); }  // setas só quando sobra cartão escondido
+    for (const s of this.shadowRoot?.querySelectorAll(".c2-leg > span") || []) { const v = s.querySelector("b")?.textContent || ""; if (/^R\$\s*-?0,00$/.test(v.trim())) s.remove(); }
+    { const r = this._v2Aba === "inicio" ? this.shadowRoot?.querySelector(".c2-mrol") : null; if (r && r.scrollWidth > r.clientWidth + 2 && !r.dataset.posto) { r.scrollLeft = r.scrollWidth; r.dataset.posto = "1"; } }
+    {
+      const cart = this.shadowRoot?.querySelector(".c2-cart"), chave = `${this._mes}|${this._fModo}|${this._fQuem}`;
+      if (cart) {
+        if (this._c2AltChave !== chave) { this._c2AltChave = chave; this._c2AltMax = 0; }
+        if (!this._c2AltMax && this._c2VertIdx >= 0 && this._c2CardsMed) {  // mede, escondido, a carteira com o cartão em pé na frente
+          const m = document.createElement("div");
+          m.className = "c2-cart"; m.style.cssText = "position:absolute;visibility:hidden;pointer-events:none;left:0;top:0";
+          m.style.width = `${cart.offsetWidth}px`;
+          m.innerHTML = this._finPilha(this._c2CardsMed, this._c2VertIdx);
+          cart.parentNode.appendChild(m);
+          this._c2AltMax = m.offsetHeight;
+          m.remove();
+        }
+        if (this._c2AltMax) cart.style.minHeight = `${this._c2AltMax}px`;
+        this._c2AltMax = Math.max(this._c2AltMax || 0, cart.offsetHeight);
+        cart.style.minHeight = `${this._c2AltMax}px`;
+      }
+    }
+    const an = this._c2Ancora && Date.now() - this._c2Ancora.em < 2500 ? this._c2Ancora : null;  // vale também para o redesenho que chega logo depois (dados do mês)
+    if (an) {
+      // corrige antes de cada quadro ser pintado, por ~0,7 s: o card às vezes troca o conteúdo um instante depois (mês de
+      // hoje) e a página encolhe; sem o quadro na tela (altura 0) não mexe, senão a rolagem pula para cima
+      const ajusta = () => {
+        const n = this.shadowRoot?.querySelector(an.sel), r = n?.getBoundingClientRect();
+        if (!r || r.height < 1) return;
+        const d = r.top - an.top;
+        if (Math.abs(d) > 1) this._c2Rolar(n).scrollBy(0, d);
+      };
+      ajusta();
+      let q = 0; const laco = () => { ajusta(); if (++q < 45) requestAnimationFrame(laco); }; requestAnimationFrame(laco);
+    }
+    return r;
+  }
+
+  // quem rola a página (no HA é um elemento de dentro; no navegador solto, a janela)
+  _c2Rolar(n) {
+    for (let e = n; e; e = e.parentNode || e.host) {
+      if (e.nodeType === 1 && e.scrollHeight > e.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(e).overflowY)) return e;
+    }
+    return window;
+  }
+
+  _c2Ouvir() {
+    const raiz = this.shadowRoot;
+    if (!raiz || this._c2Ouvindo) return;
+    this._c2Ouvindo = true;
+    raiz.addEventListener("input", (ev) => {  // busca em Compras: espera parar de digitar e troca só a lista (não a tela toda)
+      if (ev.target?.id !== "v3-busca") return;
+      ev.stopImmediatePropagation();  // no lugar da busca de cada tecla do v3
+      this._v3Busca = ev.target.value;
+      this.shadowRoot?.getElementById("v3-lista")?.classList.add("c2-esp");
+      clearTimeout(this._c2BuscaT);
+      this._c2BuscaT = setTimeout(() => this._c2Buscar(), 220);
+    }, true);
+    raiz.addEventListener("change", (ev) => {
+      const s = ev.target.closest?.("[data-c2hor]");
+      if (s) { this._c2AncorarVisivel(s); this._c2Hor = Number(s.value) || 30; this._c2Rg = {}; this._v3Parado = true; this._render(); }
+      const sp = ev.target.closest?.("[data-c2horp]");
+      if (sp) { this._c2HorP = Number(sp.value) || 30; this._v3Parado = true; this._render(); }
+    });
+    // com uma janela aberta, a página de trás não rola: a roda do mouse e o dedo só rolam a lista da janela
+    const trava = (ev) => {
+      const abertas = [...raiz.querySelectorAll('.v3-pop[role="dialog"], dialog[open]')], pop = abertas[abertas.length - 1]; if (!pop) return;  // inclui a ficha da compra (dialog)
+      const cam = ev.composedPath ? ev.composedPath() : [];
+      const rol = cam.find((n) => n instanceof Element && (n === pop || pop.contains(n)) && n.scrollHeight > n.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(n).overflowY));
+      if (!rol) { ev.preventDefault(); return; }
+      if (ev.type === "wheel") { const sobe = ev.deltaY < 0, topo = rol.scrollTop <= 0, fim = rol.scrollTop + rol.clientHeight >= rol.scrollHeight - 1; if ((sobe && topo) || (!sobe && fim)) ev.preventDefault(); }
+    };
+    raiz.addEventListener("wheel", trava, { passive: false });
+    raiz.addEventListener("touchmove", trava, { passive: false });
+    raiz.addEventListener("keydown", (ev) => {  // cartão do Por cartão (div com role=button): Enter e espaço também escolhem
+      if (ev.key === "Escape" && this._c2ProdK) { this._c2ProdK = this._c2ProdD = null; this._c2PoeProd(); return; }
+      if (ev.key === "Escape" && (this._c2PcPop || this._c2PMes || this._c2Det || this._c2ArPop)) { this._c2PcPop = false; this._c2PMes = null; this._c2Det = null; this._c2ArPop = null; this._v3Parado = true; this._render(); return; }
+      const c = ev.target.closest?.(".c2p-cc[role=button],.c2p-mc[role=button]");
+      if (c && (ev.key === "Enter" || ev.key === " ")) { ev.preventDefault(); c.click(); }
+    });
+    { let tm = null; const rol = this._c2Rolar(this); (rol === window ? window : rol).addEventListener("scroll", () => { clearTimeout(tm); tm = setTimeout(() => this._c2Guardar(), 250); }, { passive: true }); }
+    let ar = null;
+    const fim = (ev) => {
+      if (!ar) return;
+      const palco = ar.palco, cfs = [...palco.querySelectorAll(".c2-cf")], f = ar.f || 0, n = cfs.length;
+      palco.classList.remove("arrasto");
+      if (ar.moveu) {
+        const alvo = Math.max(0, Math.min(n - 1, Math.round(ar.i0 + f)));
+        this._c2SemClique = Date.now();
+        const ids = palco.dataset.ids ? palco.dataset.ids.split(",") : null;
+        if (ids) this._c2PcVis = ids[alvo]; else this._fCartSel = this._fCartLista[alvo];
+        this._v3Parado = true;
+        ar = null;
+        this._render();
+        return;
+      }
+      ar = null;
+    };
+    raiz.addEventListener("pointerdown", (ev) => {
+      const palco = ev.target.closest?.(".c2-palco");
+      if (!palco || ev.button > 0) return;
+      const cfs = [...palco.querySelectorAll(".c2-cf")], i0 = cfs.findIndex((c) => c.classList.contains("on"));
+      const passo = parseFloat(getComputedStyle(palco).getPropertyValue("--passo")) || 156;
+      ar = { palco, x0: ev.clientX, i0: Math.max(0, i0), passo, moveu: false, f: 0, id: ev.pointerId };
+    });
+    raiz.addEventListener("pointermove", (ev) => {
+      if (!ar || ev.pointerId !== ar.id) return;
+      const dx = ev.clientX - ar.x0;
+      if (!ar.moveu && Math.abs(dx) < 6) return;
+      if (!ar.moveu) { ar.moveu = true; ar.palco.classList.add("arrasto"); try { ar.palco.setPointerCapture(ev.pointerId); } catch (e) { /* ok */ } }
+      const cfs = [...ar.palco.querySelectorAll(".c2-cf")], n = cfs.length;
+      ar.f = Math.max(-ar.i0 - 0.4, Math.min(n - 1 - ar.i0 + 0.4, -dx / ar.passo));
+      cfs.forEach((c, j) => {
+        const o = j - ar.i0 - ar.f, a = Math.abs(o);
+        c.style.setProperty("--o", o.toFixed(3)); c.style.setProperty("--a", a.toFixed(3));
+        c.style.zIndex = String(20 - Math.round(a)); c.style.opacity = a > 2.6 ? "0" : "";
+      });
+      ev.preventDefault();
+    }, { passive: false });
+    raiz.addEventListener("pointerup", fim);
+    raiz.addEventListener("pointercancel", fim);
+    // depois de arrastar, o clique que o navegador manda ao soltar não abre nada
+    raiz.addEventListener("click", (ev) => {
+      if (this._c2SemClique && Date.now() - this._c2SemClique < 400) { ev.stopPropagation(); ev.preventDefault(); }
+    }, true);
+  }
+
+  _clique(ev, el) {
+    setTimeout(() => this._c2Guardar(), 300);
+    // trocar de mês pelo Mês a mês, de cartão ou de vista: a tela fica onde estava (sem pular para cima)
+    const acao = el?.getAttribute?.("data-a");
+    if (["v2-per-mes", "f-cart-sel", "v3-dia", "v3-dia-fechar"].includes(acao)) this._v3Parado = true;
+    // trocar de mês (setas do topo, Mês a mês, calendário), de pessoa, de cartão ou de vista: o quadro que está na tela
+    // fica no mesmo ponto, mesmo que os de cima mudem de altura — só o conteúdo dele muda
+    if (["f-mes", "f-quem", "v2-per-mes", "v2-per-anoint", "v2-per-tudo", "v3-dia", "v3-dia-fechar", "f-cart-sel", "c2-mm", "c2-vista"].includes(acao)) this._c2AncorarVisivel(el);
+    if (el?.getAttribute?.("data-a") === "c2-vista") {
+      this._c2VistaMem = el.getAttribute("data-k");
+      try { localStorage.setItem(`cf2-vista-${this._hass?.user?.id || "x"}`, this._c2VistaMem); } catch (e) { /* só a lembrança */ }
+      this._v3Parado = true; this._render(); return;
+    }
+    if (el?.getAttribute?.("data-a") === "v3-area-ir") { this._v2Aba = "gastos"; this._v3Area = el.getAttribute("data-k"); this._c2ArPop = el.getAttribute("data-k"); this._c2ArMes = this._c2ArSub = this._c2ArLj = null; this._v3Sub = null; this._v3IrTopo = true; this._render(); return; }
+    if (acao === "c2-nocart") { try { localStorage.setItem("cf2-nocartao", el.getAttribute("data-k")); } catch (e) { /* sem storage */ } this._v3Parado = true; this._render(); return; }
+    if (acao === "c2-hor") { this._c2HorP = Number(el.getAttribute("data-k")) || 30; this._v3Parado = true; this._render(); return; }
+    if (acao === "c2-prow") { const r = this.shadowRoot?.querySelector(".c2p-row"); if (r) r.scrollBy({ left: Number(el.getAttribute("data-k")) * 298, behavior: "smooth" }); return; }
+    if (acao === "c2-pcvis") { this._c2PcVis = el.getAttribute("data-k"); this._v3Parado = true; this._render(); return; }
+    if (acao === "c2-pcsel") { const k = el.getAttribute("data-k") || null; this._c2PcSel = k; this._c2PcPop = !!k; this._v3Parado = true; this._render(); return; }
+    if (acao === "c2-pcfechar") { this._c2PcPop = false; this._v3Parado = true; this._render(); return; }  // o cartão continua escolhido: o gráfico fica nele
+    if (acao === "c2-pmes") { this._c2PMes = el.getAttribute("data-k"); this._v3Parado = true; this._render(); return; }
+    if (acao === "c2-pmes-fechar") { this._c2PMes = null; this._v3Parado = true; this._render(); return; }
+    if (acao === "c2-area") { this._c2ArPop = el.getAttribute("data-k"); this._c2ArMes = this._c2ArSub = this._c2ArLj = null; this._v3Parado = true; this._render(); return; }
+    if (acao === "c2-area-fechar") { this._c2ArPop = this._c2ArMes = this._c2ArSub = this._c2ArLj = null; this._v3Parado = true; this._render(); return; }
+    if (acao === "c2-armes") { const m = el.getAttribute("data-k") || null; const atual = this._fModo === "mes" ? this._mes : null; this._c2ArMes = m && m !== atual ? m : null; this._c2ArLj = null; this._v3Parado = true; this._render(); return; }
+    if (acao === "c2-arsub") { this._c2ArSub = el.getAttribute("data-k") || null; this._c2ArLj = null; this._v3Parado = true; this._render(); return; }
+    if (acao === "c2-arlj") { this._c2ArLj = el.getAttribute("data-k") || null; this._v3Parado = true; this._render(); return; }
+    if (acao === "c2-arfix") { this._c2ArFix = el.getAttribute("data-k"); this._v3Parado = true; this._render(); return; }
+    if (acao === "c2-arcmp") { this._c2ArCmp = el.getAttribute("data-k"); this._v3Parado = true; this._render(); return; }
+    if (acao === "c2-artodas") { this._c2ArTodas = !this._c2ArTodas; this._v3Parado = true; this._render(); return; }
+    if (acao === "c2-prod") { this._c2AbrirProd(el.getAttribute("data-k")); return; }
+    if (acao === "c2-prod-fechar") { this._c2ProdK = this._c2ProdD = null; this._c2PoeProd(); return; }
+    if (acao === "c2-prod-todos") { this._c2ProdTodos = !this._c2ProdTodos; const l = this.shadowRoot?.getElementById("v3-lista"); if (l) { l.innerHTML = this._v3ComprasCorpo(); this._c2Ligar(l); } return; }
+    if (acao === "abrir" && this._c2ProdK) { this._c2ProdK = this._c2ProdD = null; }  // compra tocada no histórico de preço: a janela do produto fecha
+    if (acao === "c2-tira") {  // tira um filtro aplicado (busca, pessoa, período)
+      const k = el.getAttribute("data-k");
+      if (k === "q" || k === "tudo") { this._v3Busca = ""; this._c2BuscaVolta(); }
+      if (k === "p" || k === "tudo") this._fQuem = "Todos";
+      if (k === "t") { this._fModo = "tudo"; this._c2PerAntes = null; }
+      this._v2Lim = null; this._v3Parado = true; this._render(); return;
+    }
+    if (acao === "c2-canc") { this._c2Canc = this._aberta?.id; this._v3Parado = true; this._render(); return; }
+    if (acao === "c2-canc-nao") { this._c2Canc = null; this._v3Parado = true; this._render(); return; }
+    if (acao === "c2-canc-sim" || acao === "c2-canc-desf") {  // compra cancelada (ou desfazer): grava e abre a ficha de novo
+      const id = this._aberta?.id;
+      this._c2Canc = null;
+      this._acao({ acao: "cancelar", id, ...(acao === "c2-canc-desf" ? { desfazer: true } : {}) }).then((r) => { if (r && id) this._abrir(id); });
+      return;
+    }
+    if (acao === "c2-copiar") {  // número do pedido: HA em http não tem navigator.clipboard; o campo vai dentro da janela aberta
+      const txt = el.getAttribute("data-k") || "";
+      let ok = false;
+      const aoCopiar = (e) => { e.clipboardData.setData("text/plain", txt); e.preventDefault(); ok = true; };
+      document.addEventListener("copy", aoCopiar, true);
+      const dono = this.shadowRoot.querySelector("dialog[open]") || this.shadowRoot, ta = document.createElement("textarea");
+      ta.value = txt; ta.style.cssText = "position:fixed;top:0;left:0;width:1px;height:1px;opacity:0"; dono.appendChild(ta); ta.focus(); ta.select();
+      try { document.execCommand("copy"); } catch (_) { /* segue */ }
+      document.removeEventListener("copy", aoCopiar, true); ta.remove();
+      if (!ok && navigator.clipboard?.writeText) navigator.clipboard.writeText(txt).catch(() => {});
+      this._c2Copiado = txt; this._v3Parado = true; this._render(); return;
+    }
+    if (acao === "c2-rec") { const k = el.getAttribute("data-k"); this._c2Abertos = { ...(this._c2Abertos || {}), [k]: !(this._c2Abertos || {})[k] }; this._v3Parado = true; this._render(); return; }
+    if (acao === "c2-parc-todos") { this._c2AncorarVisivel(el); this._c2ParcTodos = !this._c2ParcTodos; this._render(); return; }
+    if (acao === "c2-antecipar") {
+      const id = el.getAttribute("data-k"); this._v3PgCart = id; this._c2AlvoAnt = true;
+      return super._clique(ev, { getAttribute: (x) => (x === "data-a" ? "v3-ant" : x === "data-k" ? id : null), closest: () => null });
+    }
+    if (acao === "c2-det") {  // "g" / "p" / "g:c"…
+      const [modo, aba] = String(el.getAttribute("data-k")).split(":");
+      this._c2Det = { modo, aba: aba || null, mes: this._fModo === "mes" ? this._mes : this._finHoje().slice(0, 7), quem: this._fQuem || "Todos" };
+      this._v3Parado = true; this._render(); return;
+    }
+    if (acao === "c2-det-fechar") { this._c2Det = null; this._v3Parado = true; this._render(); return; }
+    if (acao === "c2-det-aba" && this._c2Det) { this._c2Det.aba = el.getAttribute("data-k"); this._v3Parado = true; this._render(); return; }
+    if (acao === "c2-det-quem" && this._c2Det) { this._c2Det.quem = el.getAttribute("data-k"); this._v3Parado = true; this._render(); return; }
+    // Mês a mês: 2º toque no mês já escolhido abre o detalhe dele (no modo do gráfico)
+    if (acao === "v2-per-mes" && el.closest?.(".c2-mm") && this._fModo === "mes" && el.getAttribute("data-k") === this._mes) {
+      this._c2Det = { modo: this._c2MmModo || "p", aba: null, mes: this._mes, quem: this._fQuem || "Todos" }; this._v3Parado = true; this._render(); return;
+    }
+    if (el?.getAttribute?.("data-a") === "c2-exp") { this._c2AncorarVisivel(el); this._c2Exp = !this._c2Exp; this._render(); return; }
+    if (el?.getAttribute?.("data-a") === "c2-mm") { this._c2MmModo = el.getAttribute("data-k"); this._v3Parado = true; this._render(); return; }
+    if (el?.getAttribute?.("data-a") === "c2-rg-fechar") { this._c2Rg = {}; this._v3Parado = true; this._render(); return; }
+    if (el?.getAttribute?.("data-a") === "c2-rg") {
+      const [rot, n] = String(el.getAttribute("data-k")).split("|");
+      this._c2Rg = this._c2Rg || {}; this._c2Rg[rot] = this._c2Rg[rot] === Number(n) ? null : Number(n); this._v3Parado = true; this._render(); return;
+    }
+    return super._clique(ev, el);
+  }
+
+  _v3Css() {
+    return super._v3Css() + `
+    ha-card.v3{--c2-cartao:oklch(52% .1 175);--c2-vista:oklch(58% .13 250);--c2-contas:oklch(55% .13 300);--c2-sem:repeating-linear-gradient(135deg,oklch(78% .14 80) 0 3px,oklch(90% .08 85) 3px 6px);--c2-linha:oklch(93% .006 95)}
+    ha-card.v3.escuro{--c2-cartao:oklch(72% .12 175);--c2-vista:oklch(72% .12 250);--c2-contas:oklch(72% .12 300);--c2-sem:repeating-linear-gradient(135deg,oklch(75% .13 80) 0 3px,oklch(40% .06 80) 3px 6px);--c2-linha:oklch(100% 0 0/.06)}
+    .c2-heroi{padding:22px 24px}
+    .c2-tres{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+    .c2-tres>div{display:grid;gap:4px;align-content:start;padding:0 22px;border-left:1px solid var(--c2-linha);min-width:0}
+    .c2-tres>div:first-child{padding-left:0;border-left:0}
+    .c2-eb{font-size:11.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--v3-mut-fg);font-weight:600}
+    .c2-v{font:600 28px/1.15 Sora,Manrope,system-ui,sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}
+    .c2-tres .fora .c2-v{color:var(--v3-mut-fg)}
+    .c2-d{font-size:12px;color:var(--v3-mut-fg)}.c2-d b{color:var(--v3-fg)}
+    .c2-tend{display:inline-flex;font:600 11.5px Manrope,system-ui,sans-serif;font-style:normal;padding:1px 8px;border-radius:999px;margin-left:8px;vertical-align:4px}
+    .c2-tend.sobe{background:color-mix(in oklch,var(--v3-des) 14%,transparent);color:var(--v3-des)}.c2-tend.desce{background:var(--v3-ok-soft);color:var(--v3-ok-forte)}
+    .c2-duas{margin-top:20px;padding-top:18px;border-top:1px solid var(--c2-linha);display:grid;grid-template-columns:88px minmax(0,1fr) auto;gap:10px 14px;align-items:center}
+    .c2-r,.c2-t{font-size:12.5px;color:var(--v3-mut-fg)}.c2-t{text-align:right;color:var(--v3-fg);font-variant-numeric:tabular-nums;white-space:nowrap}
+    .c2-tr{height:14px}.c2-b{display:flex;gap:2px;height:100%}.c2-b u{display:block;height:100%;border-radius:3px}.c2-b u.vao{background:repeating-linear-gradient(135deg,var(--c2-cartao) 0 2px,transparent 2px 5px);box-shadow:inset 0 0 0 1px var(--c2-cartao);opacity:.75}
+    .c2-leg{grid-column:2/4;display:flex;flex-wrap:wrap;gap:6px 16px;font-size:12px;color:var(--v3-mut-fg)}
+    .c2-leg span,.c2-sem{display:inline-flex;align-items:center;gap:6px}.c2-leg b{color:var(--v3-fg);font-variant-numeric:tabular-nums}
+    .c2-leg i,.c2-sem i{width:9px;height:9px;border-radius:2px;flex:none}
+    .c2-sem{display:inline-flex;align-items:center;gap:6px;width:auto;flex:none;border:0;background:none;padding:0;color:var(--v3-av-forte);font:inherit;font-size:12px;cursor:pointer}.c2-sem i{width:9px;height:9px;border-radius:2px;background:var(--c2-sem)}.c2-sem u{font-weight:600}.v3-app.cel .c2-sl{display:none}
+    .c2-dif{grid-column:2/4;display:flex;gap:10px;align-items:flex-start;margin:4px 0 0;font-size:13.5px}
+    .c2-md{flex:none;margin-top:3px;width:14px;height:14px;border-radius:4px;background:repeating-linear-gradient(135deg,var(--c2-cartao) 0 2px,transparent 2px 5px);box-shadow:inset 0 0 0 1px var(--c2-cartao)}
+    .c2-rg{margin-top:18px;padding-top:16px;border-top:1px solid var(--c2-linha);display:grid;gap:8px}
+    .c2-rcab{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap}
+    .c2-rtr{position:relative;height:118px;margin:0 46px 0 6px;min-width:0}
+    .c2-rli0{position:absolute;left:0;right:0;top:56px;height:2px;border-radius:1px;background:var(--v3-borda)}
+    .c2-rt{position:absolute;top:52px;width:1px;height:10px;background:var(--v3-borda)}
+    .c2-rh{position:absolute;left:0;top:28px;transform:translateX(-50%);font-size:10.5px;font-weight:700}
+    .c2-rh::after{content:"";position:absolute;left:50%;top:22px;width:10px;height:10px;margin-left:-5px;border-radius:50%;background:var(--v3-fg);box-shadow:0 0 0 3px var(--v3-card)}
+    .c2-rm{position:absolute;top:42px;transform:translateX(-50%);display:grid;justify-items:center;gap:1px;padding:4px 6px;border:0;background:none;color:inherit;font:inherit;border-radius:10px;min-width:84px;opacity:.72;cursor:pointer;transition:opacity .15s,background .15s}
+    .c2-rm:hover,.c2-rm.on,.c2-rm.perto{opacity:1}.c2-rm.alt{top:auto;bottom:46px;display:flex;flex-direction:column-reverse;align-items:center}.c2-rm.so b,.c2-rm.so .c2-rd{display:none}.c2-rm.on{background:var(--v3-mut)}
+    .c2-ric{display:flex;gap:2px;height:22px;align-items:center}
+    .c2-ric i,.c2-rleg i,.c2-rli i{display:inline-block;width:11px;height:11px;box-shadow:0 0 0 2px var(--v3-card);flex:none}
+    .c2-ric i.f,.c2-rleg i.f,.c2-rli i.f{background:var(--c2-cartao);border-radius:3px}.c2-ric i.k,.c2-rleg i.k,.c2-rli i.k{background:var(--c2-contas);border-radius:50%}
+    .c2-rd{font-size:11px;color:var(--v3-mut-fg)}.c2-rm b{font-size:13px;font-variant-numeric:tabular-nums;white-space:nowrap}.c2-rq{font-size:10.5px;color:var(--v3-mut-fg)}
+    .c2-rm.perto .c2-rd{color:var(--v3-fg);font-weight:700}
+    .c2-rleg{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:11.5px;color:var(--v3-mut-fg)}.c2-rleg span{display:inline-flex;align-items:center;gap:6px}.c2-rfim{margin-left:auto}
+    .c2-rl{display:grid;background:var(--v3-mut);border-radius:12px;padding:4px 12px}
+    .c2-rli{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:10px;align-items:center;padding:9px 0;border:0;border-top:1px solid var(--c2-linha);background:none;font:inherit;font-size:13px;text-align:left;width:100%;color:inherit}
+    .c2-rli:first-child{border-top:0}button.c2-rli{cursor:pointer}.c2-rli span:first-child{display:flex;align-items:center;gap:8px;min-width:0}
+    .c2-rli small{color:var(--v3-mut-fg)}.c2-rlv{color:var(--v3-mut-fg);font-size:12px}.c2-rli b{font-variant-numeric:tabular-nums;white-space:nowrap}.c2-rla{color:var(--v3-pri);font-weight:600;font-size:12px}
+    .v3-app.cel .c2-heroi{padding:18px}
+    .v3-app.cel .c2-tres{grid-template-columns:minmax(0,1fr);gap:14px}.v3-app.cel .c2-tres>div{padding:0;border-left:0}.v3-app.cel .c2-v{font-size:24px}
+    .v3-app.cel .c2-duas{grid-template-columns:minmax(0,1fr) auto}.v3-app.cel .c2-r{grid-column:1/-1;margin-bottom:-6px}.v3-app.cel .c2-leg,.v3-app.cel .c2-dif{grid-column:1/-1}
+    .v3-app.cel .c2-rtr{margin:0 26px 0 6px}.v3-app.cel .c2-rm b{font-size:11.5px}.v3-app.cel .c2-rm{min-width:60px}.v3-app.cel .c2-rq,.v3-app.cel .c2-rlv,.v3-app.cel .c2-rla{display:none}.v3-app.cel .c2-rli{grid-template-columns:minmax(0,1fr) auto}
+    .c2-cc,.c2-cal,.c2-heroi,.c2-mm{isolation:isolate}  /* os cartões e os dias sobem na frente só dentro do quadro: nunca por cima da barra de cima */
+    .c2-res{display:grid;gap:14px}.c2-res>*{margin:0!important}.c2-lin{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:14px;align-items:stretch}.c2-quem{display:flex;gap:12px;font-size:12px;color:var(--v3-mut-fg)}.c2-quem span{display:inline-flex;align-items:center;gap:5px}.c2-quem i{width:8px;height:8px;border-radius:50%}.c2-lin>*{margin:0!important}
+    .c2-cch{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+    .c2-vis{display:inline-flex;background:var(--v3-mut);border-radius:999px;padding:3px;gap:2px}
+    .c2-vis button{border:0;background:none;color:var(--v3-mut-fg);font:inherit;font-size:12px;padding:4px 10px;border-radius:999px;min-height:30px;cursor:pointer}
+    .c2-vis button[aria-pressed="true"]{background:var(--v3-card);color:var(--v3-fg);font-weight:600;box-shadow:0 1px 2px oklch(0% 0 0/.12)}
+    .c2-ccx{position:relative;display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:28px;align-items:center}
+    .c2-cart{min-width:0;width:100%;max-width:380px;justify-self:center}
+    .c2-leque{display:grid;gap:10px;min-width:0}
+    .c2-palco{position:relative;height:230px;overflow:hidden}
+    .c2-cf{position:absolute;left:50%;top:50%;width:min(300px,78%);transform:translate(-50%,-50%) translateX(calc(var(--o) * var(--passo,156px))) scale(calc(1 - var(--a) * .16));
+      filter:brightness(calc(1 - var(--a) * .25)) saturate(calc(1 - var(--a) * .3));transition:transform .45s cubic-bezier(.2,.7,.2,1),width .45s cubic-bezier(.2,.7,.2,1),filter .45s,opacity .3s;cursor:pointer}
+    .c2-cf.on{cursor:grab}.c2-cf .fcface{width:100%;max-width:none;pointer-events:none}.v3 .c2-cf>.fcface.v3f.vert{width:100%!important;max-width:100%!important}.c2-cf:has(>.fcface.vert){width:calc(min(300px,78%) * .632)}.c2-cf:not(.on):has(>.fcface.vert){width:calc(min(300px,78%) * .4)}.c2-palco:has(.c2-cf>.fcface.vert){height:330px}.v3-app.cel .c2-palco:has(.c2-cf>.fcface.vert){height:300px}.c2-palco:has(.c2-cf.on>.fcface.vert){--passo:200px}.c2-palco{touch-action:pan-y;user-select:none;cursor:grab}.c2-palco.arrasto,.c2-palco.arrasto .c2-cf{cursor:grabbing;transition:none}
+    .c2-navcc{display:flex;justify-content:center;align-items:center;gap:14px}
+    .c2-seta{width:36px;height:36px;border-radius:50%;border:1px solid var(--v3-borda);background:var(--v3-card);color:var(--v3-fg);display:grid;place-items:center;cursor:pointer}
+    .c2-seta:disabled{opacity:.35;cursor:default}.c2-seta svg{width:18px;height:18px}
+    .c2-pts{display:flex;gap:6px}.c2-pts i{width:6px;height:6px;border-radius:50%;background:var(--v3-borda)}.c2-pts i.on{width:18px;border-radius:3px;background:var(--v3-fg)}
+    .c2-dets{display:grid;min-width:0}.c2-dets>.c2-det{grid-area:1/1;visibility:hidden;align-self:center}.c2-dets>.c2-det.on{visibility:visible}
+    .c2-det{display:grid;gap:8px;min-width:0}
+    .c2-dt{display:flex;justify-content:space-between;align-items:center;gap:10px}
+    .c2-selo{font-size:11px;font-weight:600;padding:2px 9px;border-radius:999px;white-space:nowrap}
+    .c2-selo.ok{background:var(--v3-ok-soft);color:var(--v3-ok-forte)}.c2-selo.av{background:var(--v3-av-soft);color:var(--v3-av-forte)}.c2-selo.des{background:var(--v3-av-soft);color:var(--v3-des)}.c2-selo.mut{background:var(--v3-mut);color:var(--v3-mut-fg)}
+    .c2-barc{height:4px;border-radius:2px;background:var(--v3-mut);overflow:hidden}.c2-barc u{display:block;height:100%;background:var(--c2-cartao)}.c2-barc.ok u{background:var(--v3-ok-forte)}
+    .c2-dl{margin:2px 0 0;display:grid}.c2-dl div{display:flex;justify-content:space-between;padding:7px 0;border-top:1px solid var(--c2-linha);font-size:13.5px}
+    .c2-dl div:first-child{border-top:0}.c2-dl dt{color:var(--v3-mut-fg)}.c2-dl dd{margin:0;font-variant-numeric:tabular-nums}.c2-dl .forte dt,.c2-dl .forte dd{color:var(--v3-fg);font-weight:700}
+    .c2-inf{display:grid;gap:4px;padding:10px 12px;border-radius:12px;background:var(--v3-mut);font-size:12.5px;color:var(--v3-mut-fg)}
+    .c2-abrir{border:0;background:none;color:var(--v3-pri);font:inherit;font-weight:600;font-size:12.5px;cursor:pointer;padding:4px 0;justify-self:end}
+    .v3-app.cel .c2-ccx{grid-template-columns:minmax(0,1fr);gap:16px}.v3-app.cel .c2-palco{height:200px}
+    .c2-semana,.c2-dias{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px}
+    .c2-semana span{font-size:10.5px;color:var(--v3-mut-fg);text-align:center}
+    .c2-dia{position:relative;height:54px;border:0;border-radius:8px;padding:4px 6px;display:flex;flex-direction:column;justify-content:space-between;text-align:left;font:inherit;font-size:11.5px;color:var(--v3-fg);
+      background:color-mix(in oklch,var(--v3-pri) var(--q,0%),var(--v3-mut));cursor:pointer;min-width:0;transition:transform .16s ease,box-shadow .16s ease}
+    .c2-dia.forte{color:var(--v3-pri-fg)}.c2-dia.hoje{box-shadow:inset 0 0 0 2px var(--v3-fg)}
+    .c2-dia.fut{background:none;box-shadow:inset 0 0 0 1px var(--c2-linha);color:var(--v3-mut-fg);cursor:default}
+    .c2-dia:not(.fut):hover,.c2-dia:not(.fut):focus-visible,.c2-dia.sel{transform:translateY(-2px) scale(1.06);z-index:2;outline:none;box-shadow:0 10px 20px -10px oklch(0% 0 0/.45),0 0 0 2px var(--v3-card),0 0 0 3.5px var(--v3-pri)}
+    .c2-dcab{display:flex;justify-content:space-between;align-items:flex-start;gap:4px;line-height:1;padding:0}.c2-dcab>span:first-child{font-weight:600;font-size:12px}
+    .c2-pp{position:absolute;top:5px;right:5px;display:flex;flex-direction:column;gap:3px;align-items:center}.c2-pp i{display:block;width:7px;height:7px;border-radius:50%;flex:none}
+    .c2-dia small{position:absolute;left:4px;right:4px;top:58%;transform:translateY(-50%);display:block;font-size:12px;font-weight:400;line-height:1.1;letter-spacing:-.02em;text-align:center;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:clip}
+    .c2-esc{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin-top:10px;font-size:11px;color:var(--v3-mut-fg)}
+    .c2-esc span{display:inline-flex;align-items:center;gap:5px}.c2-esc span i{width:7px;height:7px;border-radius:50%}
+    .c2-esc b{width:16px;height:8px;border-radius:2px;background:color-mix(in oklch,var(--v3-pri) var(--q),var(--v3-mut))}.c2-escm{margin-left:auto}
+    .c2-vz{height:54px}.v3-app.cel .c2-vz{height:48px}.v3-app.cel .c2-dia{height:48px;padding:3px 4px}.v3-app.cel .c2-dia small{font-size:10px;left:2px;right:2px}
+    @media (prefers-reduced-motion:reduce){.c2-dia,.c2-cf{transition:none}}
+    .c2-ar{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:6px 12px;align-items:center;padding:8px 0;border:0;border-top:1px solid var(--c2-linha);background:none;font:inherit;font-size:13.5px;color:inherit;text-align:left;width:100%;cursor:pointer}
+    .c2-onde .v3-hd+.c2-ar{border-top:0}
+    .c2-arn{display:flex;align-items:center;gap:8px;min-width:0}.c2-arn i{width:8px;height:8px;border-radius:50%;flex:none}
+    .c2-arp{font-size:12px;color:var(--v3-mut-fg);min-width:34px;text-align:right}.c2-ar b{font-variant-numeric:tabular-nums;white-space:nowrap}
+    .c2-arb{grid-column:1/-1;height:3px;border-radius:2px;background:var(--v3-mut)}.c2-arb u{display:block;height:100%;border-radius:2px}
+    .c2-mmg{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:4px;height:160px;align-items:end}
+    .c2-mmc{height:100%;display:grid;grid-template-rows:1fr auto;gap:6px;border:0;background:none;border-radius:8px;padding:0 2px;cursor:pointer;color:inherit;font:inherit;min-width:0}
+    .c2-mmc.sel{background:var(--v3-mut)}.c2-mmc:hover{background:var(--v3-mut)}
+    .c2-mmb{display:flex;align-items:flex-end;justify-content:center;gap:2px}
+    .c2-mmb u{display:block;width:38%;max-width:10px;border-radius:3px 3px 0 0}
+    .c2-mmb u.g,.c2-mml i.g{background:var(--v3-fg)}.c2-mmb u.p,.c2-mml i.p{background:var(--v3-mut-fg);opacity:.45}
+    .c2-mmb u.a,.c2-mml i.a{background:repeating-linear-gradient(135deg,var(--c2-contas) 0 2px,transparent 2px 5px);box-shadow:inset 0 0 0 1px var(--c2-contas)}.c2-mmb u.a{width:56%;max-width:16px}
+    .c2-mmc small{font-size:10.5px;color:var(--v3-mut-fg);text-align:center;padding-bottom:4px}.c2-mmc.sel small{color:var(--v3-fg);font-weight:700}
+    .c2-mml{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:12px;color:var(--v3-mut-fg);margin-top:10px}.c2-mml span{display:inline-flex;align-items:center;gap:6px}.c2-mml i{width:9px;height:9px;border-radius:2px}
+    .c2-tres .c2-leg{grid-column:auto;margin-top:4px;gap:3px 12px;font-size:11.5px}
+    .c2-fina{display:flex;gap:2px;height:6px;margin-top:8px}.c2-fina u{display:block;height:100%;border-radius:2px}
+    .c2-ebl{display:flex;justify-content:space-between;align-items:center;gap:10px}
+    .c2-hor{width:auto!important;min-width:0!important;max-width:none!important;flex:none;margin:0!important;font-size:11px;letter-spacing:.04em;text-transform:uppercase;font-weight:700;color:var(--v3-fg);background:var(--v3-mut);border:1px solid var(--v3-borda);border-radius:8px;padding:1px 4px;cursor:pointer}
+    .c2-rrol{min-width:0}.c2-rrol.larga{overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:thin}.c2-rrol.larga .c2-rtr{min-width:760px}
+    .c2-rtr.mes .c2-rm{min-width:0}
+    .c2-okt{color:var(--v3-ok-forte);font-size:11.5px;font-weight:600;margin-left:4px}
+    /* Compras: busca única, filtros aplicados, cartões de produto, cor só nas exceções, dias em blocos */
+    .c2-busres{display:grid;gap:10px;transition:opacity .15s}.c2-busres.c2-esp{opacity:.55}
+    .c2-carr{display:flex;align-items:center;gap:10px;color:var(--v3-mut-fg);font-size:13.5px;padding:6px 2px}.c2-carrg{justify-content:center;padding:40px 0}
+    .c2-spin{width:16px;height:16px;border-radius:50%;border:2px solid var(--v3-borda);border-top-color:var(--v3-pri);animation:c2gira .8s linear infinite;flex:none}
+    @keyframes c2gira{to{transform:rotate(360deg)}}
+    @media (prefers-reduced-motion:reduce){.c2-spin{animation:none}}
+    .c2-fil{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+    .c2-fch{display:inline-flex;gap:6px;align-items:center;border:1px solid var(--v3-pri);color:var(--v3-pri);background:color-mix(in srgb,var(--v3-pri) 10%,var(--v3-card));border-radius:999px;padding:4px 10px;font:inherit;font-size:13px;font-weight:600;cursor:pointer}
+    .c2-fch b{font-size:15px;line-height:1}.c2-bol{width:8px;height:8px;border-radius:50%;display:inline-block}
+    .c2-limpa{font-size:13px}
+    .c2-bres{display:flex;flex-wrap:wrap;gap:4px 14px;justify-content:space-between;align-items:baseline;padding:2px 2px 0}
+    .c2-bres b{font-size:16px;font-variant-numeric:tabular-nums}.c2-bres small{color:var(--v3-mut-fg);font-size:13px}
+    .c2-prods{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px}
+    .c2-prod{display:grid;grid-template-columns:minmax(0,1fr) auto 10px;gap:10px;align-items:center;text-align:left;background:var(--v3-card);border:1px solid var(--v3-borda);border-left:3px solid var(--v3-pri);border-radius:12px;padding:8px 10px 8px 12px;font:inherit;color:inherit;cursor:pointer}
+    .c2-prodv{display:grid;justify-items:end}.c2-prodv b{font-size:14px;font-variant-numeric:tabular-nums;white-space:nowrap}.c2-prodv small{font-size:11.5px;color:var(--v3-ok-forte);white-space:nowrap}
+    .c2-prodseta{font-style:normal;color:var(--v3-mut-fg);font-size:16px}
+    .c2-nota{font-size:11.5px;color:var(--v3-mut-fg);white-space:nowrap;font-variant-numeric:tabular-nums}
+    .c2-btot{display:grid;justify-items:end}.c2-btot small{font-size:12px;color:var(--v3-mut-fg)}
+    .c2-cont small{color:var(--v3-mut-fg)}
+    .c2-ean{font-variant-numeric:tabular-nums;letter-spacing:.02em;white-space:nowrap}.c2-ppop .v3-pop-h .c2-ean{display:inline!important}  /* o cabeçalho das janelas põe span em grade */
+    .c2-ppop .c2a-sub{grid-column:1/3;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+    .c2-phh{display:grid;grid-template-columns:44px minmax(0,1fr) 40px 84px 54px;gap:10px;font-size:11.5px;color:var(--v3-mut-fg);padding:4px 0 6px;border-bottom:1px solid var(--v3-borda)}
+    .c2-phh span:nth-child(3),.c2-phh span:nth-child(4),.c2-phh span:nth-child(5){text-align:right}
+    .c2-pano{font-size:11.5px;font-weight:700;color:var(--v3-mut-fg);padding:8px 0 2px}
+    .c2-promo{font-style:normal;font-size:10.5px;font-weight:600;color:var(--v3-ok-forte);background:color-mix(in srgb,var(--v3-ok-forte) 12%,transparent);border-radius:999px;padding:1px 6px}
+    .c2-prod:hover{border-color:var(--v3-pri)}
+    .c2-prodic{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;background:color-mix(in srgb,var(--v3-pri) 12%,var(--v3-card));color:var(--v3-pri)}
+    .c2-prodic svg{width:20px;height:20px}
+    .c2-prodt b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13.5px;line-height:1.3}.c2-prodt small{color:var(--v3-mut-fg);font-size:12.5px}
+    .c2-prod em{font-style:normal;color:var(--v3-pri);font-weight:600;font-size:13px;white-space:nowrap}
+    .c2-prodmais{justify-self:start}
+    .c2-sai{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-top:12px}
+    .c2-cont{display:block;color:var(--v3-fg);font-size:12.5px;margin-top:1px}
+    .c2-cont mark{background:color-mix(in srgb,#f5c400 35%,transparent);color:inherit;border-radius:3px}
+    .c2-diat{display:flex;justify-content:space-between;gap:10px}.c2-dtot{font-variant-numeric:tabular-nums}
+    .c2-busres .v3-lista .v3-it-v b{font-variant-numeric:tabular-nums}
+    .c2-busres .v3-lista .v3-st.ok,.c2-busres .v3-lista .v3-st.ok2{background:none;color:var(--v3-mut-fg);font-weight:500;padding:0}
+    .c2-busres .v3-lista .v3-st.ok svg,.c2-busres .v3-lista .v3-st.ok2 svg{display:none}
+    .c2-ppop .c2-pk{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;margin:4px 0 10px}
+    .c2-pk>div{background:color-mix(in srgb,var(--v3-mut) 55%,var(--v3-card));border-radius:12px;padding:9px 11px;display:grid}
+    .c2-pk small{color:var(--v3-mut-fg);font-size:12px}.c2-pk b{font-size:17px;font-variant-numeric:tabular-nums;white-space:nowrap}.c2-pk span{font-size:12px;color:var(--v3-mut-fg)}
+    .c2-desce{color:var(--v3-ok-forte)}.c2-sobe{color:var(--v3-des)}
+    .c2-pg{width:100%;height:auto;display:block;margin:2px 0}
+    .c2-pg line{stroke:var(--v3-borda)}.c2-pg polyline{fill:none;stroke:var(--v3-borda);stroke-width:2}
+    .c2-pg circle{stroke:var(--v3-card);stroke-width:2}.c2-pg circle.min{stroke:var(--v3-ok-forte);stroke-width:3}
+    .c2-pg text{font-size:12px;fill:var(--v3-mut-fg)}
+    .c2-pleg{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;color:var(--v3-mut-fg);margin-bottom:8px}
+    .c2-pleg i,.c2-plj i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px}
+    .c2-plj{display:grid;gap:2px;margin:4px 0 10px}.c2-plj>div{display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-top:1px solid var(--v3-borda);font-size:13.5px}
+    .c2-plj small{color:var(--v3-mut-fg);white-space:nowrap}
+    .c2-pmh{font-size:12px;font-weight:600;color:var(--v3-mut-fg);padding:12px 0 2px}
+    .c2-phl{display:grid;grid-template-columns:44px minmax(0,1fr) 40px 84px 54px;gap:10px;align-items:center;width:100%;text-align:left;border:0;border-top:1px solid color-mix(in srgb,var(--v3-borda) 60%,transparent);background:none;padding:6px 0;font:inherit;font-size:13.5px;color:inherit;cursor:pointer}
+    .c2-phl:hover{background:color-mix(in srgb,var(--v3-pri) 6%,transparent)}.c2-phl>small:nth-child(3),.c2-phl>b{text-align:right;font-variant-numeric:tabular-nums}
+    .c2-pmh+.c2-phl{border-top:0}
+    .c2-phl small{color:var(--v3-mut-fg)}.c2-phl b{font-variant-numeric:tabular-nums;white-space:nowrap}.c2-phl em{font-style:normal;font-size:12px;font-weight:600;text-align:right;white-space:nowrap}
+    .c2-hp{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;margin:10px 0 4px;min-width:0}  /* um item por linha, cortado no fim: nunca alarga a ficha */
+    .c2-hpb{border:1px solid var(--v3-borda);background:var(--v3-card);border-radius:999px;padding:4px 10px;font:inherit;font-size:12.5px;color:var(--v3-pri);font-weight:600;cursor:pointer;text-align:left;max-width:100%;min-width:0;white-space:normal;overflow-wrap:anywhere;line-height:1.35;justify-self:start}
+    .c2a-subs{display:grid;gap:2px;align-content:start;margin-top:6px}
+    .c2p-rowwrap{position:relative}.c2p-cel{display:none}
+    @media(max-width:600px){.c2p-rowwrap{display:none}.c2p-cel{display:grid;justify-items:center}.c2p-cel>.c2-cart,.c2p-cel>.c2-leque{width:100%;max-width:380px}}
+    .c2p-leg{text-align:center;margin-top:8px}
+    .c2p-row{display:flex;gap:18px;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;padding:6px 2px 10px;justify-content:safe center;scroll-padding:0 2px}
+    .c2p-row::-webkit-scrollbar{display:none}
+    .c2p-rcard{flex:0 0 280px;scroll-snap-align:start;display:grid;gap:2px;justify-items:center;text-align:center}
+    .c2p-rface{width:100%;cursor:pointer;border-radius:14px}.c2p-rface .fcface{width:100%!important;max-width:none!important;pointer-events:none}
+    .c2p-rface:focus-visible{outline:3px solid var(--v3-pri);outline-offset:3px}
+    .c2p-rcard .c2p-ctot{margin-top:8px}
+    .c2p-rs{position:absolute;top:calc(50% - 40px);z-index:2;display:none}.c2p-rl{left:-6px}.c2p-rr{right:-6px}.c2p-rowwrap.sobra .c2p-rs{display:grid}
+    .c2a-ld{display:grid;grid-template-columns:minmax(0,.85fr) minmax(0,1.4fr);gap:24px;align-items:start;margin-top:6px}
+    .c2a-ld>.c2a-onde{margin-top:0;padding-top:0;border-top:0;position:relative;min-height:320px}.c2a-ld>.c2a-subs{margin-top:0}
+    .c2a-ld .c2a-ondel{position:absolute;left:0;right:0;top:30px;bottom:0;overflow-y:auto;overscroll-behavior:contain;padding-right:4px}  /* as compras rolam dentro, na altura das subcategorias: a janela não fica comprida */
+    @media(max-width:760px){.c2a-ld{grid-template-columns:minmax(0,1fr)}.c2a-ld>.c2a-onde{margin-top:12px;padding-top:12px;border-top:1px solid var(--v3-borda);min-height:0}.c2a-ld .c2a-ondel{position:static}}
+    .c2a-onde{margin-top:16px;padding-top:14px;border-top:1px solid var(--v3-borda);display:grid;gap:2px}
+    .c2-cancit .v3-it-v>b,.c2-cancit .v3-it-t>b{text-decoration:line-through;color:var(--v3-mut-fg)}  /* compra cancelada: riscada, fora dos gastos */
+    .c2-canc-lnk{margin:0 0 12px;font-size:13px;color:var(--v3-mut-fg)}.c2-canc-conf{margin:0 0 14px}
+    .c2-dl .tot{border-top:1.5px solid var(--v3-borda)!important}
+    .c2-mmg2{display:grid;grid-template-columns:44px minmax(0,1fr);gap:8px;height:230px}
+    .c2-meixo{position:relative;height:calc(100% - 22px);align-self:start}
+    .c2-my{position:absolute;right:0;transform:translateY(-50%);font-size:10.5px;color:var(--v3-mut-fg);white-space:nowrap}
+    .c2-mcols{position:relative;display:grid;grid-template-columns:repeat(15,minmax(0,1fr));gap:4px;height:100%;min-width:0}
+    .c2-marea{position:absolute;left:0;right:0;top:0;bottom:22px;pointer-events:none;z-index:1}
+    .c2-mgl{position:absolute;left:0;right:0;height:1px;background:var(--c2-linha)}
+    .c2-mmed{position:absolute;left:0;right:0;border-top:1.5px dashed var(--v3-fg);opacity:.5}
+    .c2-mmedt{position:absolute;right:0;transform:translateY(-115%);font-size:10.5px;font-weight:700;background:var(--v3-card);padding:0 5px;border-radius:4px;white-space:nowrap}
+    .c2-mmc{position:relative;z-index:2;display:grid!important;grid-template-rows:minmax(0,1fr) 22px!important;gap:0!important;height:100%;border:0;background:none;border-radius:8px;padding:0 2px;cursor:pointer;color:inherit;font:inherit;min-width:0}
+    .c2-mmc.sel,.c2-mmc:hover{background:var(--v3-mut)}
+    .c2-mmb{position:relative;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center}
+    .c2-mmv{position:absolute;left:50%;transform:translate(-50%,-3px);font-size:10px;font-weight:600;color:var(--v3-mut-fg);white-space:nowrap;font-variant-numeric:tabular-nums}
+    .c2-mmv.acima,.c2-amb{color:var(--v3-av-forte)}.c2-mmv.f{color:var(--c2-contas)}.c2-mmc.sel .c2-mmv{color:var(--v3-fg)}
+    .c2-pil{display:flex;flex-direction:column;width:62%;max-width:36px;border-radius:4px 4px 1px 1px;overflow:hidden;gap:1px}.c2-pil u{display:block;width:100%;max-width:none;border-radius:0}
+    .c2-mmb u.a{display:block;width:62%;max-width:36px;border-radius:4px 4px 1px 1px;background:repeating-linear-gradient(135deg,var(--c2-contas) 0 2px,transparent 2px 5px);box-shadow:inset 0 0 0 1px var(--c2-contas)}
+    .c2-mmc small{font-size:10.5px;color:var(--v3-mut-fg);text-align:center;align-self:end;padding-bottom:3px}.c2-mmc.sel small{color:var(--v3-fg);font-weight:700}
+    .c2-mml i.med{width:14px;height:0;border-top:2px dashed var(--v3-fg);opacity:.6;border-radius:0}
+    .c2-mml i.a{background:repeating-linear-gradient(135deg,var(--c2-contas) 0 2px,transparent 2px 5px);box-shadow:inset 0 0 0 1px var(--c2-contas)}
+    .v3-app.cel .c2-meixo{position:sticky;left:0;z-index:4;background:var(--v3-card);padding-right:4px}.v3-app.cel .c2-mrol{overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:thin}.v3-app.cel .c2-mmg2{grid-template-columns:34px minmax(0,1fr);height:210px;min-width:640px}.v3-app.cel .c2-mmv{font-size:9.5px!important}.v3-app.cel .c2-my{font-size:9.5px}
+    .v3-app.cel .c2-tres{gap:0}.v3-app.cel .c2-tres>div{padding:14px 0;border-top:1px solid var(--c2-linha)}.v3-app.cel .c2-tres>div:first-child{padding-top:0;border-top:0}
+    .c2-mmc.vz{cursor:default;background:none!important}
+    .c2-mmpe{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:6px 16px;margin-top:10px}.c2-mmpe .c2-mml{margin-top:0}.c2-mmrod{margin-left:auto;text-align:right}
+    .c2-heroi.recolhido .c2-tres .c2-d,.c2-heroi.recolhido .c2-tres .c2-leg{display:none}
+    .c2-info{font-style:normal;font-size:11px;opacity:.6;cursor:help;text-transform:none;letter-spacing:0}
+    .c2-alerta{border:0;background:var(--v3-av-soft);color:var(--v3-av-forte);font:inherit;font-size:11.5px;font-weight:700;padding:1px 8px;border-radius:999px;cursor:pointer}
+    .c2-exp{display:block;margin:12px auto 0;border:0;background:none;color:var(--v3-mut-fg);font:inherit;font-size:12px;font-weight:600;cursor:pointer;padding:4px 10px;border-radius:999px}.c2-exp:hover{background:var(--v3-mut);color:var(--v3-fg)}
+    .c2-heroi.recolhido .c2-rg{margin-top:10px}
+    .c2-vbtn{display:inline-flex;align-items:center;gap:4px;border:0;background:none;color:inherit;padding:0;cursor:pointer;text-align:left;border-radius:8px;transition:transform .15s,color .15s}.c2-vbtn{transform-origin:left center}.c2-vbtn:hover,.c2-vbtn:focus-visible{transform:scale(1.05)}
+    .c2-seta{font-size:22px;opacity:.3;transition:opacity .15s,transform .15s;margin-left:2px}.c2-vbtn:hover .c2-seta{opacity:.9;transform:translateX(2px)}
+    .c2-fina.clic{gap:2px}.c2-fina.clic button{display:block;height:100%;border:0;padding:0;border-radius:2px;cursor:pointer;transition:transform .12s}.c2-fina.clic button:hover{transform:scaleY(1.9)}
+    .c2-detp .v3-pop-c{width:min(640px,100%);max-height:min(84vh,760px)}
+    .c2-detp .v3-pop-h span{display:grid;gap:2px}.c2-detp .v3-pop-h b{font-size:16px}
+    .c2-dtop{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:4px 18px 12px}.c2-dtop .c2-v{font-size:24px}
+    .c2-dabas{display:flex;gap:6px;padding:0 18px 12px;overflow-x:auto;border-bottom:1px solid var(--c2-linha)}
+    .c2-daba{display:grid;gap:1px;text-align:left;padding:8px 12px;border-radius:12px;border:1px solid var(--v3-borda);background:none;color:inherit;font:inherit;min-width:118px;flex:none;cursor:pointer}
+    .c2-daba small{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--v3-mut-fg)}.c2-daba small i{width:8px;height:8px;border-radius:2px}.c2-daba b{font-size:14px;font-variant-numeric:tabular-nums}
+    .c2-daba[aria-selected="true"]{background:var(--v3-mut);border-color:var(--v3-fg)}
+    .c2-dlist{padding:4px 18px 16px}.c2-detp .c2-dtop,.c2-detp .c2-dabas,.c2-detp .v3-pop-h{flex:none}
+    .c2-ddia{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--v3-mut-fg);font-weight:700;margin:14px 0 2px}
+    .c2-dl2{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:1px 12px;align-items:center;padding:10px 0;border:0;border-top:1px solid var(--c2-linha);background:none;color:inherit;font:inherit;text-align:left;width:100%}
+    button.c2-dl2{cursor:pointer}.c2-ddia+.c2-dl2{border-top:0}
+    .c2-dlt{font-weight:600}.c2-dls{font-size:12px;color:var(--v3-mut-fg);grid-column:1}
+    .c2-dlv{grid-column:2;grid-row:1/3;display:grid;justify-items:end;gap:2px}.c2-dlv b{font-variant-numeric:tabular-nums;white-space:nowrap}
+    .c2-dlv em{font-style:normal;font-size:11px;font-weight:600;padding:1px 8px;border-radius:999px;background:var(--v3-mut);color:var(--v3-mut-fg)}.c2-dlv em.ok{background:var(--v3-ok-soft);color:var(--v3-ok-forte)}
+    ha-card.v3{--c2-fin:oklch(45% .06 250)}ha-card.v3.escuro{--c2-fin:oklch(70% .05 250)}
+    .c2p-atr{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;padding:12px 16px;border-radius:14px;background:color-mix(in oklch,var(--v3-des) 12%,var(--v3-card));border:1px solid color-mix(in oklch,var(--v3-des) 30%,transparent)}
+    .c2p-atr b{color:var(--v3-des)}.c2p-atrb{margin-left:auto;display:flex;gap:8px}
+    .c2p-bt{border:1px solid var(--v3-borda);border-radius:999px;padding:6px 14px;min-height:34px;font:inherit;font-size:12.5px;font-weight:600;background:var(--v3-card);color:inherit;cursor:pointer}
+    .c2p-bt.pri{background:var(--v3-fg);color:var(--v3-bg);border-color:var(--v3-fg)}
+    .c2p-link{border:0;background:none;color:var(--v3-pri);font:inherit;font-size:12.5px;font-weight:600;cursor:pointer}
+    .c2p-tot{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:24px;align-items:stretch}.c2p-tot>.c2p-totl{display:flex!important;flex-direction:column;justify-content:space-between;gap:8px;padding:12px 0}.c2p-totl>.c2-ebl{align-items:flex-start;height:17px}.c2p-totl>.c2-ebl .c2-hor{margin-top:-3px!important}.v3-app.cel .c2p-tot>.c2p-totl{padding:0;gap:4px}.c2p-barra .c2-fina{margin-top:0}.c2p-barra .c2-leg{margin-top:4px}.v3-app.cel .c2p-barra{margin-top:8px}.c2p-totl .c2-v{font-size:26px;line-height:1}.c2p-totl{display:grid!important;gap:4px;align-content:start;min-width:0}.c2p-totl .c2-leg{grid-column:auto;margin-top:4px}
+    .v3-app.cel .c2p-tot{grid-template-columns:minmax(0,1fr)}
+    .c2p-cabe{display:grid;gap:8px;align-content:space-between;padding:12px 16px;border-radius:14px;background:var(--v3-mut)}.c2p-cabe>div{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:13px;line-height:22px}.c2p-cabe>.c2-eb{line-height:17px}
+    .c2p-cabe b{font-variant-numeric:tabular-nums}.c2p-cabe .ok{color:var(--v3-ok-forte)}.c2p-cabe .ac{color:var(--v3-des)}
+    .c2p-vl{display:grid;grid-template-columns:54px minmax(0,1fr) auto;gap:12px;align-items:center;padding:9px 0;border-top:1px solid var(--c2-linha)}
+    .c2-ddia+.c2p-vl{border-top:0}.c2p-vlista{border-top:1px solid var(--c2-linha);margin-top:20px;padding-top:14px}.c2p-vlista .c2p-vl{break-inside:avoid;grid-template-columns:46px minmax(0,1fr) auto;gap:0 12px;padding:8px 2px;border-top:0;border-bottom:1px solid var(--c2-linha)}.c2p-vlista .c2p-dt{padding:3px 0;border-radius:9px}.c2p-vlista .c2p-dt b{font-size:15px}.c2p-vlista .c2p-dt small{font-size:9.5px}.c2p-vlista .c2p-vt{font-size:13.5px}.c2p-vlista .c2p-vt,.c2p-vlista .c2p-vn .c2-d{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.c2p-vlista .c2p-vn .c2-d{font-size:11.5px}.c2p-vlista .c2p-va{gap:8px}.c2p-vlista .c2p-bt{min-height:28px;padding:4px 12px;font-size:12px}.c2p-vlista .c2p-mesh span:last-child{color:var(--v3-fg);font-size:13px}
+    .c2p-dt{text-align:center;border-radius:10px;background:var(--v3-mut);padding:4px 0;line-height:1.1}.c2p-dt b{display:block;font:600 17px Sora,Manrope,sans-serif}.c2p-dt small{font-size:10px;color:var(--v3-mut-fg);text-transform:uppercase}
+    .c2p-vn{display:grid;gap:1px;text-align:left;border:0;background:none;color:inherit;font:inherit;padding:0;min-width:0;cursor:pointer}span.c2p-vn{cursor:default}
+    .c2p-vt{font-weight:600;display:flex;align-items:center;gap:8px;min-width:0}.c2p-vt i{width:9px;height:9px;border-radius:2px;flex:none}
+    .c2p-va{display:flex;align-items:center;gap:10px}.c2p-va b{font-variant-numeric:tabular-nums;white-space:nowrap}
+    .c2p-prev{font-style:normal;font-size:10.5px;font-weight:600;padding:1px 7px;border-radius:999px;background:var(--v3-mut);color:var(--v3-mut-fg)}
+    .c2p-mmg .c2p-cols{grid-template-columns:repeat(12,minmax(0,1fr))}.c2p-mmg{height:250px}.c2p-mmg .c2-meixo{height:calc(100% - 38px)}.c2p-cols .c2-marea{bottom:38px}
+    .c2p-mc{grid-template-rows:minmax(0,1fr) 38px!important;cursor:default}
+    .c2p-fim{display:block;font-size:9px;color:var(--v3-ok-forte);font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .c2p-pl{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 14px;padding:10px 0;border-top:1px solid var(--c2-linha);align-items:center}
+    .v3-hd+.c2p-pl{border-top:0}.c2p-plt{font-weight:600}.c2p-plr{grid-column:2;grid-row:1/3;text-align:right;display:grid;gap:2px}.c2p-plr b{font-variant-numeric:tabular-nums}.c2p-plr small{font-size:11.5px;color:var(--v3-mut-fg)}
+    .c2p-prog{grid-column:1/-1;height:4px;border-radius:2px;background:var(--v3-mut);overflow:hidden;margin-top:4px}.c2p-prog u{display:block;height:100%;background:var(--c2-cartao)}
+    .c2p-cards{display:flex;flex-wrap:wrap;justify-content:center;gap:22px}.c2p-cc{width:calc((100% - 4 * 22px) / 5);min-width:170px;display:grid!important;gap:6px!important;align-content:start;text-align:left;border:0;background:none;color:inherit;font:inherit;padding:6px;border-radius:14px;cursor:pointer;transition:opacity .18s}.v3-app.cel .c2p-cc{width:100%}.c2p-cards.sel .c2p-cc{opacity:.4}.c2p-cards.sel .c2p-cc.on{opacity:1}.c2p-cc.on .c2p-face .fcface{outline:3px solid var(--v3-pri);outline-offset:3px}.c2p-cc:hover .c2p-face .fcface{transform:translateY(-2px)}.c2p-face{display:block}.c2p-face .fcface{transition:transform .18s}.c2p-ctot{font:600 15px Sora,Manrope,sans-serif;font-variant-numeric:tabular-nums;margin-top:4px}.c2p-csub{font-size:11.5px;color:var(--v3-mut-fg);line-height:1.35}.c2p-chipf{display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:600;background:var(--v3-mut);border-radius:999px;padding:2px 3px 2px 10px;margin-left:6px;vertical-align:2px}.c2p-chipf button{width:22px;height:22px;border-radius:50%;border:0;background:none;color:inherit;cursor:pointer;font-size:14px;line-height:1}.c2p-mes{margin-top:12px}.c2p-mes:first-of-type{margin-top:0}.c2p-mesh{display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px 10px;align-items:baseline;padding:8px 12px;border-radius:10px;background:var(--v3-mut);font-size:13px}.c2p-mesh span:last-child{color:var(--v3-mut-fg);font-size:12px}.c2p-mesh span:last-child b{color:var(--v3-fg);font-variant-numeric:tabular-nums}.c2p-parc{border-top:1px solid var(--c2-linha);margin-top:22px;padding-top:16px}.c2p-ph{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}.c2p-ph h3{font:600 14px Manrope,sans-serif;margin:0;display:flex;align-items:center;gap:4px}.c2p-col2{columns:2;column-gap:36px}.v3-app.cel .c2p-col2{columns:1}.c2p-mes .c2p-pl{break-inside:avoid;display:grid;grid-template-columns:46px minmax(0,1fr) auto;gap:0 12px;align-items:center;border-top:0!important;border-bottom:1px solid var(--c2-linha);padding:8px 2px}.c2p-pdt{grid-row:1/3;text-align:center;border-radius:9px;background:var(--v3-mut);padding:3px 0;line-height:1.1}.c2p-pdt b{display:block;font:600 15px Sora,Manrope,sans-serif}.c2p-pdt small{font-size:9.5px;color:var(--v3-mut-fg);text-transform:uppercase}.c2p-mes .c2p-plt{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.c2p-mes .c2p-pls{grid-column:2}.c2p-mes .c2p-plr{grid-column:3;grid-row:1/3}.c2p-pl2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:36px}.v3-app.cel .c2p-pl2{grid-template-columns:minmax(0,1fr)}.c2p-pl2 .c2p-pl:nth-child(2){border-top:0}.v3-app.cel .c2p-pl2 .c2p-pl:nth-child(2){border-top:1px solid var(--c2-linha)}.c2p-pl2 .c2p-pl:first-child{border-top:0}.c2p-hdd{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.c2p-opc{display:inline-flex;background:var(--v3-mut);border-radius:999px;padding:2px;gap:2px}.c2p-opc button{border:0;background:none;font:inherit;font-size:12px;color:var(--v3-mut-fg);padding:3px 10px;border-radius:999px;cursor:pointer;min-height:26px}.c2p-opc button[aria-pressed="true"]{background:var(--v3-card);color:var(--v3-fg);font-weight:600}.c2p-cc{display:grid;gap:8px;align-content:start}
+    .c2p-face .fcface{width:100%;max-width:none;pointer-events:none}.v3 .c2p-face .fcface.v3f.vert{width:60%!important;max-width:60%!important}
+    .c2p-lin{align-items:start}.c2p-mais{display:block;margin:10px auto 0}.c2p-rec{display:flex;justify-content:space-between;align-items:center;width:100%;font:inherit;font-weight:600;font-size:15px;color:inherit;cursor:pointer;text-align:left}.c2p-velho{display:grid;gap:14px}.c2p-velho>*{margin:0!important}
+    .c2p-dst{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:16px}.v3-app.cel .c2p-dst{grid-template-columns:minmax(0,1fr)}
+    .c2p-dst>div{display:grid;gap:2px;padding:12px 14px;border-radius:12px;background:var(--v3-mut)}.c2p-dst small{font-size:12px;color:var(--v3-mut-fg)}.c2p-dst b{font:600 18px Sora,Manrope,sans-serif;font-variant-numeric:tabular-nums}
+    .c2p-fx{padding:0!important;overflow:hidden}
+    .c2p-fxh{width:100%;display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:14px;align-items:center;padding:16px 22px;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
+    .c2p-fxi{width:36px;height:36px;border-radius:10px;background:var(--v3-mut);display:grid;place-items:center}.c2p-fxi svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+    .c2p-fxt{display:grid;min-width:0}.c2p-fxt>b{font-size:15px}.c2p-fxt .c2-d b{color:var(--v3-fg)}
+    .c2p-fxv{text-align:right;display:grid}.c2p-fxv b{font:600 16px Sora,Manrope,sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}.c2p-fxv small{font-size:11.5px;color:var(--v3-mut-fg)}
+    .v3-app.cel .c2p-fxh{grid-template-columns:auto minmax(0,1fr) auto}.v3-app.cel .c2p-fxv{grid-column:2;text-align:left}.v3-app.cel .c2p-fxh>.c2p-link{grid-row:1;grid-column:3}
+    .c2p-fxc{border-top:1px solid var(--c2-linha);padding:6px 22px 16px}
+    .c2p-ln{break-inside:avoid;width:100%;display:grid;grid-template-columns:40px minmax(0,1fr) auto;gap:0 12px;align-items:center;padding:10px 2px;border:0;border-bottom:1px solid var(--c2-linha);background:none;color:inherit;font:inherit;text-align:left}
+    button.c2p-ln{cursor:pointer}
+    .c2p-ln .c2p-pdt,.c2p-av{grid-row:1/3}.c2p-av{width:40px;height:40px;border-radius:10px;background:var(--v3-mut);display:grid;place-items:center;font:600 14px Sora,Manrope,sans-serif;color:var(--v3-mut-fg)}
+    .c2p-lt{font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:flex;align-items:center;gap:7px}.c2p-lt i{width:8px;height:8px;border-radius:2px;flex:none}
+    .c2p-ls{grid-column:2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:11.5px}
+    .c2p-la{grid-column:3;grid-row:1/3;display:flex;align-items:center;gap:10px;justify-content:flex-end}.c2p-la b{font-variant-numeric:tabular-nums;white-space:nowrap}
+    .c2p-st{font-style:normal;font-size:10.5px;font-weight:700;padding:2px 8px;border-radius:999px;white-space:nowrap}.c2p-st.ok{background:var(--v3-ok-soft);color:var(--v3-ok-forte)}.c2p-st.av{background:var(--v3-av-soft,var(--v3-mut));color:var(--v3-av-forte,var(--v3-mut-fg))}.c2p-st.atr{background:color-mix(in oklch,var(--v3-des) 14%,transparent);color:var(--v3-des)}
+    .c2p-links{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:12px}.c2p-links .c2p-link{display:inline-flex;align-items:center;gap:4px}
+    .c2p-chips{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 4px}.c2p-chips span{font-size:12px;padding:4px 10px;border-radius:999px;background:var(--v3-mut);color:var(--v3-mut-fg)}.c2p-chips b{color:var(--v3-fg);font-variant-numeric:tabular-nums}
+    .c2p-selo{font-style:normal;font-size:9.5px;font-weight:700;padding:0 6px;border-radius:999px;background:var(--v3-ok-soft);color:var(--v3-ok-forte);white-space:nowrap}
+    .c2p-mc small{display:grid;justify-items:center;gap:2px}.c2p-mc{cursor:pointer;border-radius:8px}.c2p-mc:hover{background:color-mix(in oklch,var(--v3-mut) 70%,transparent)}
+    .c2p-cpop .v3-pop-c{width:min(780px,100%);max-height:min(88vh,900px)}
+    .c2p-cpoph{display:flex!important;align-items:center;gap:12px}.c2p-cpoph>span:last-child{display:grid}
+    .c2p-mini{width:86px;height:54px;flex:none;display:block;overflow:hidden;border-radius:7px}.c2p-mini .fcface{width:260px!important;max-width:none!important;transform:scale(.3308);transform-origin:top left;pointer-events:none}
+    .c2p-cpopc{padding:14px 18px 18px;overflow:auto}
+    .c2p-kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:16px}.v3-app.cel .c2p-kpis{grid-template-columns:minmax(0,1fr)}
+    .c2p-kpis>div{background:var(--v3-mut);border-radius:12px;padding:10px 12px;display:grid}.c2p-kpis small{font-size:11.5px;color:var(--v3-mut-fg)}.c2p-kpis b{font:600 16px Sora,Manrope,sans-serif;font-variant-numeric:tabular-nums}
+    .c2p-fg{display:grid;grid-template-columns:38px minmax(0,1fr);gap:6px;height:170px;margin:8px 0 18px}
+    .c2p-fge{position:relative;height:calc(100% - 20px)}.c2p-fge span{position:absolute;right:0;transform:translateY(-50%);font-size:10px;color:var(--v3-mut-fg);white-space:nowrap}
+    .c2p-fgc{position:relative;display:grid;gap:4px;height:100%}
+    .c2p-fga{position:absolute;inset:0 0 20px 0;pointer-events:none}.c2p-fga i{position:absolute;left:0;right:0;height:1px;background:var(--c2-linha)}
+    .c2p-fgb{position:relative;display:grid;grid-template-rows:minmax(0,1fr) 20px;z-index:1}
+    .c2p-fgr{position:relative;display:flex;align-items:flex-end;justify-content:center}.c2p-fgr u{display:block;width:58%;max-width:34px;border-radius:4px 4px 1px 1px;background:var(--c2-cartao)}
+    .c2p-fgv{position:absolute;left:50%;transform:translate(-50%,-3px);font:600 10px Sora,Manrope,sans-serif;color:var(--v3-mut-fg);white-space:nowrap}
+    .c2p-fgb small{font-size:10.5px;color:var(--v3-mut-fg);text-align:center;padding-top:3px}
+    .c2p-cpop .c2p-pl{break-inside:avoid;display:grid;grid-template-columns:42px minmax(0,1fr) auto;gap:0 10px;align-items:center;padding:7px 2px;border-bottom:1px solid var(--c2-linha)}
+    .c2p-cpop .c2p-plt{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;display:flex;align-items:center;gap:7px}.c2p-cpop .c2p-plt i{width:8px;height:8px;border-radius:2px;flex:none}
+    .c2p-cpop .c2p-pls{grid-column:2;font-size:11.5px}.c2p-cpop .c2p-plr{grid-column:3;grid-row:1/3;text-align:right}
+    .v3-app.cel .c2p-cpop{align-items:end;padding:0}.v3-app.cel .c2p-cpop .v3-pop-c{border-radius:18px 18px 0 0;max-height:90vh}
+    .v3-pop-l,.c2p-cpopc,dialog,dialog *{overscroll-behavior:contain}.v3-pop{overscroll-behavior:contain;touch-action:none;z-index:1000!important}.v3-pop-c{touch-action:pan-y}
+    .c2a-topo{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px 24px;margin-bottom:16px}.c2a-topo>div:first-child{display:grid;gap:2px}
+    .c2a-tot{display:flex;align-items:center;gap:8px}.c2a-chaves{display:grid;gap:6px;justify-items:end}.v3-app.cel .c2a-chaves{justify-items:start}
+    .c2a-lst{display:grid}
+    .c2a-ar{display:grid;grid-template-columns:170px minmax(0,1fr) 110px 40px 170px;gap:12px;align-items:center;padding:9px 8px;border:0;border-radius:10px;background:none;color:inherit;font:inherit;text-align:left;width:100%;cursor:pointer}
+    .c2a-ar:hover{background:var(--v3-mut)}.c2a-ar.alerta{background:var(--v3-av-soft,var(--v3-mut))}.c2a-ar.alerta .c2a-tr,.c2a-ar.alerta small{color:var(--v3-av-forte,inherit)}
+    .v3-app.cel .c2a-ar{grid-template-columns:minmax(0,1fr) auto;gap:4px 10px}.v3-app.cel .c2a-bar{grid-column:1/-1;grid-row:2}.v3-app.cel .c2a-pc{display:none}.v3-app.cel .c2a-trw{grid-column:1;grid-row:3;text-align:left}.v3-app.cel .c2a-vl{grid-column:2;grid-row:1}
+    .c2a-nm{display:flex;align-items:center;gap:8px;font-weight:600;min-width:0}.c2a-nm i{width:9px;height:9px;border-radius:50%;flex:none}.c2a-nm span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .c2a-bar{height:10px;border-radius:5px;background:var(--v3-mut);overflow:hidden}.c2a-bar u{display:block;height:100%;border-radius:5px}.c2a-ar.alerta .c2a-bar{background:color-mix(in oklch,var(--v3-card) 60%,transparent)}
+    .c2a-vl{text-align:right;font:600 14px Sora,Manrope,sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}.c2a-pc{text-align:right;font-size:12px;color:var(--v3-mut-fg)}
+    .c2a-trw{text-align:right;font-size:11.5px;white-space:nowrap}.c2a-tr{font-weight:700}.c2a-tr.sobe{color:var(--v3-des)}.c2a-tr.desce{color:var(--v3-ok-forte)}.c2a-tr.igual{color:var(--v3-mut-fg);font-weight:500}
+    .c2a-legal{background:var(--v3-av-soft,var(--v3-mut));color:var(--v3-av-forte,inherit);padding:0 8px;border-radius:999px;font-weight:600}
+    .c2a-regras{display:inline-block;margin-top:10px}
+    .c2a-pop .c2p-cpoph{display:flex!important;align-items:center;gap:12px}.c2a-bol{width:12px;height:12px;border-radius:50%;flex:none}
+    .c2a-med{position:absolute;left:0;right:0;height:0!important;background:none!important;border-top:1.5px dashed var(--v3-fg);opacity:.45}
+    .c2a-ant u{opacity:.45}.c2a-sobe{color:var(--v3-des)}.c2a-desce{color:var(--v3-ok-forte)}
+    .c2a-duas{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:22px;margin:4px 0 16px}.v3-app.cel .c2a-duas{grid-template-columns:minmax(0,1fr)}
+    .c2a-h{display:block;margin:6px 0 4px}.c2a-sb{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 10px;padding:5px 0}.c2a-sb span:first-child{font-size:13px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.c2a-sb b{font-variant-numeric:tabular-nums;font-size:13px}
+    .c2a-sbb{grid-column:1/-1;height:6px;border-radius:3px;background:var(--v3-mut);overflow:hidden}.c2a-sbb u{display:block;height:100%;border-radius:3px}
+    .c2a-q{display:flex;height:10px;border-radius:5px;overflow:hidden;margin:6px 0}.c2a-q u{display:block;height:100%}.c2a-qb{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px}
+    .c2a-ph{display:grid!important;grid-template-columns:auto minmax(0,1fr) auto;gap:2px 16px;align-items:center}
+    .c2a-tit{display:flex;align-items:center;gap:10px;font-size:17px}.c2a-qn{grid-column:2;grid-row:1;justify-self:end;display:flex;flex-wrap:wrap;gap:2px 12px;font-size:11.5px;color:var(--v3-mut-fg)}.c2a-qn b{color:var(--v3-fg);font-variant-numeric:tabular-nums}
+    .c2a-x{grid-column:3;grid-row:1/3}.c2a-pop .v3-pop-h .c2a-qn span{display:inline-flex!important;align-items:center;gap:4px}.c2a-pop .v3-pop-h .c2a-qn{display:flex!important;flex-wrap:nowrap;white-space:nowrap;gap:2px 14px}.v3-app.cel .c2a-pop .v3-pop-h .c2a-qn{flex-wrap:wrap;white-space:normal}.c2a-pop .v3-pop-h .c2a-qn b{font-size:11.5px}.c2a-pop .v3-pop-h .c2a-q{display:flex!important;border-radius:3px;overflow:hidden}.c2a-pop .v3-pop-h .c2a-q u{display:block;height:100%}.c2a-pop .v3-pop-h .c2a-tit{font-size:17px}.c2a-sub{grid-column:1;grid-row:2}.c2a-ph .c2a-q{grid-column:2;grid-row:2;justify-self:end;width:min(340px,100%);height:6px;margin:0}
+    .v3-app.cel .c2a-ph{grid-template-columns:minmax(0,1fr) auto}.v3-app.cel .c2a-qn{grid-column:1/-1;grid-row:3;justify-self:start}.v3-app.cel .c2a-ph .c2a-q{grid-column:1/-1;grid-row:4;justify-self:stretch;width:auto}.v3-app.cel .c2a-x{grid-column:2}
+    .c2a-filtros{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}.c2a-filtros .c2p-chipf{margin-left:0}
+    .c2a-gt,.c2a-h{display:flex!important;justify-content:space-between;gap:10px}.c2a-gt small,.c2a-h small{text-transform:none;letter-spacing:0;font-weight:500}
+    .c2a-mb{border:0;background:none;color:inherit;font:inherit;padding:0;border-radius:8px;cursor:pointer}.c2a-mb:hover{background:var(--v3-mut)}.c2a-mb.on{background:color-mix(in oklch,var(--v3-pri) 12%,transparent)}
+    .c2a-mb u{opacity:.4}.c2a-mb.on u{opacity:1}.c2a-mb.on small{color:var(--v3-fg);font-weight:700}.c2a-mb.on .c2p-fgv{color:var(--v3-fg)}
+    .c2a-sbt{width:100%;border:0;background:none;color:inherit;font:inherit;text-align:left;border-radius:8px;padding:6px 8px;cursor:pointer}.c2a-sbt:hover{background:var(--v3-mut)}.c2a-sbt.on{background:color-mix(in oklch,var(--v3-pri) 12%,transparent)}
+    .c2a-lj{border-bottom:1px solid var(--c2-linha)}.c2a-lj>.c2p-pl{border-bottom:0!important}
+    .c2a-cp{width:100%;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}.c2a-cp:hover{background:var(--v3-mut)}
+    .c2a-ljh{width:100%;display:grid;grid-template-columns:minmax(0,1fr) auto 16px;gap:3px 10px;align-items:center;padding:8px 6px;border:0;background:none;color:inherit;font:inherit;text-align:left;border-radius:8px;cursor:pointer}.c2a-ljh:hover{background:var(--v3-mut)}
+    .c2a-ljh>span:first-child{font-weight:600;font-size:13px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.c2a-ljh small{font-weight:500;color:var(--v3-mut-fg);font-size:11.5px}.c2a-ljh b{font-variant-numeric:tabular-nums;font-size:13px}.c2a-ljh em{font-style:normal;color:var(--v3-pri)}
+    .c2a-ljh .c2a-sbb{grid-column:1/-1}.c2a-ljd{padding:0 0 6px 12px}.c2a-ljd .c2p-pl{padding:5px 2px;border-bottom:0!important}
+    .c2-frente{display:grid;gap:10px;align-content:start;min-width:0}.c2-antes{text-align:center;font-size:12.5px;color:var(--v3-mut-fg);margin-top:10px}.c2-antes b{color:var(--v3-fg);font-variant-numeric:tabular-nums}
+    .c2-sl{font-style:normal;font-size:10.5px;font-weight:700;padding:1px 8px;border-radius:999px;white-space:nowrap;letter-spacing:0;text-transform:none}
+    .c2-sl.av{background:oklch(88% .1 80);color:oklch(38% .1 70)}.c2-sl.ok{background:oklch(88% .09 150);color:oklch(35% .1 150)}.c2-sl.des{background:oklch(86% .09 25);color:oklch(42% .17 25)}
+    .c2-sl.ab{background:oklch(100% 0 0/.18);color:inherit}.c2-sl.mut{background:oklch(100% 0 0/.12);color:inherit;opacity:.85}
+    .fpk .c2-sl{margin-left:8px}.c2-slf{text-align:center;margin-top:10px}.c2-slf .c2-sl.ab,.c2-slf .c2-sl.mut{background:var(--v3-mut);color:var(--v3-mut-fg)}.c2-slf+.c2-antes{margin-top:6px}
+    .v3-ped-num{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px;color:var(--v3-mut-fg);margin:-4px 0 10px}.v3-ped-num b{color:var(--v3-fg);font-family:Sora,Manrope,sans-serif;font-variant-numeric:tabular-nums;letter-spacing:.01em}
+    .c2-datas{margin:4px 0 14px;display:grid}.c2-datas>div{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:7px 0;border-bottom:1px solid var(--c2-linha);font-size:13.5px}
+    .c2-datas dt{color:var(--v3-mut-fg)}.c2-datas dd{margin:0;text-align:right;display:flex;align-items:center;gap:8px;justify-content:flex-end;flex-wrap:wrap}.c2-pnum{font-family:Sora,Manrope,sans-serif;font-variant-numeric:tabular-nums}`;
+  }
+}
+
+if (!customElements.get("co-finance-card")) customElements.define("co-finance-card", CoFinanceCard);
 window.customCards = window.customCards || [];
 window.customCards.push({ type: "co-finance-card", name: "CoFinance", description: "Compras, cartões, faturas e contas da casa." });
 

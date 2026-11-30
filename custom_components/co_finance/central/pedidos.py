@@ -31,6 +31,7 @@ import re
 from datetime import date
 from typing import Any
 
+from .pagamentos import _tipo_pag, bate_com_fatura
 from .base import Falha, fmt_brl, nome_loja, norm_txt, now_iso
 from .dados import compradores, file_lock, load_db, save_db
 from .categorias import checar_classe, classe_item
@@ -58,6 +59,23 @@ def _ddmm(iso: Any) -> str:
 
 def _palavras(txt: str) -> set[str]:
     return {w for w in norm_txt(txt).split() if len(w) >= 4 and not w.isdigit() and w not in _COMUNS}
+
+
+_SPEC = re.compile(r"\b(\d+(?:[.,]\d+)?) ?(V|W|A|AH|MAH|ML|L|LT|KG|G|MM|CM|M|GB|TB|UN|UNID|PCS|POL)\b")
+
+
+def _specs(textos: list[str]) -> set[str]:
+    """As medidas dos nomes ("12V", "120W", "10A", "500ML"): números com unidade, sem espaço e com ponto."""
+    return {f"{n.replace(',', '.')}{u}" for x in textos for n, u in _SPEC.findall(norm_txt(x or ""))}
+
+
+def _medidas_diferentes(a: list[str], b: list[str]) -> bool:
+    """Produtos parecidos no nome mas de medida diferente ("Fonte 12V 120W" × "Fonte 24V 100W"): não é a mesma compra.
+    Só decide quando os dois lados citam medidas da mesma unidade e nenhuma bate."""
+    sa, sb = _specs(a), _specs(b)
+    unid = lambda s: {re.sub(r"[\d.]", "", x) for x in s}
+    comuns = unid(sa) & unid(sb)
+    return bool(comuns) and not any(x in sb for x in sa if re.sub(r"[\d.]", "", x) in comuns)
 
 
 def _no_cartao(ped: dict[str, Any]) -> float:
@@ -211,10 +229,14 @@ def _combina(nota: dict[str, Any], ped: dict[str, Any], parte: dict[str, Any]) -
     if JANELA_NOTA[0] <= dias <= JANELA_NOTA[1] and _cobre(nota, parte) and (nota.get("valor_pago") or 0) < (parte.get("pago") or 0) - 0.005 \
             and (not parte.get("cnpj") or not cn or cn[:8] == parte["cnpj"][:8] or len(parte.get("itens") or []) > 1):
         return 3 if parte.get("cnpj") and cn[:8] == parte["cnpj"][:8] else 2
+    if _medidas_diferentes([i.get("descricao") or "" for i in nota.get("itens") or []], [i.get("descricao") or "" for i in parte.get("itens") or []]):
+        return 0  # o nome parece, mas a medida é outra (12V × 24V): é outra compra, mesmo do mesmo vendedor
     if parte.get("cnpj") and cn:  # mesma empresa (raiz do CNPJ; a nota pode sair de outra filial): a janela pode ser folgada
         return 3 if cn[:8] == parte["cnpj"][:8] and JANELA_CNPJ[0] <= dias <= JANELA_CNPJ[1] else 0
     if not JANELA_NOTA[0] <= dias <= JANELA_NOTA[1]:
         return 0
+    if _mesmo_pago_e_itens(nota, parte):  # o e-mail às vezes traz o preço de uma unidade: vale o que foi pago e o nome dos itens
+        return 2
     prod = parte.get("produtos") or sum(i.get("preco") or 0 for i in parte.get("itens") or [])
     vn = nota.get("valor_produtos") or sum(i.get("total") or 0 for i in nota.get("itens") or [])
     if not prod or abs(vn - prod) > max(0.05, 0.01 * prod):
@@ -222,6 +244,16 @@ def _combina(nota: dict[str, Any], ped: dict[str, Any], parte: dict[str, Any]) -
     pn = set().union(*[_palavras(i.get("descricao") or "") for i in nota.get("itens") or []] or [set()])
     pp = set().union(*[_palavras(i.get("descricao") or "") for i in parte.get("itens") or []] or [set()])
     return 2 if pn & pp else 1
+
+
+def _mesmo_pago_e_itens(nota: dict[str, Any], parte: dict[str, Any]) -> bool:
+    """Mesma compra pelo valor pago (até 1 centavo) e pelos itens (a maioria das palavras do nome iguais)."""
+    pago, vn = parte.get("pago"), nota.get("valor_pago")
+    if pago is None or vn is None or abs(vn - pago) >= 0.011:
+        return False
+    pn = set().union(*[_palavras(i.get("descricao") or "") for i in nota.get("itens") or []] or [set()])
+    pp = set().union(*[_palavras(i.get("descricao") or "") for i in parte.get("itens") or []] or [set()])
+    return bool(pp) and len(pn & pp) >= max(3, (len(pp) + 1) // 2)
 
 
 def _unica(cands: list[tuple[int, Any]]) -> Any:
@@ -248,7 +280,7 @@ def _ligacao_certa(nota: dict[str, Any], ped: dict[str, Any], parte: dict[str, A
     # sem o CNPJ do vendedor (o e-mail da Amazon não traz): o valor dos produtos exato e o nome dos itens quase igual
     prod = parte.get("produtos") or sum(i.get("preco") or 0 for i in parte.get("itens") or [])
     vn = nota.get("valor_produtos") or sum(i.get("total") or 0 for i in nota.get("itens") or [])
-    return not parte.get("cnpj") and abs(vn - prod) < 0.011 and len(pn & pp) >= max(3, len(pp) // 2)
+    return not parte.get("cnpj") and (abs(vn - prod) < 0.011 or _mesmo_pago_e_itens(nota, parte)) and len(pn & pp) >= max(3, len(pp) // 2)
 
 
 def _cobre(nota: dict[str, Any], parte: dict[str, Any]) -> list[int]:
@@ -435,9 +467,9 @@ def ligar_fatura(db: dict[str, Any], ped: dict[str, Any], linhas: list[tuple[str
                                 "cartao": cartao, "cartao_via": "fatura", **({"bandeira": k["bandeira"]} if k and k.get("bandeira") else {})}]
             continue
         for pg in ((c.get("cobrado") or {}).get("pagamentos") or c.get("pagamentos") or []):
-            if pg.get("tipo") == "Crédito" and not pg.get("cartao"):
-                pg["cartao"], pg["cartao_via"] = cartao, "fatura"
-                if parc and not ped["pagamento"].get("parcelas"):  # o e-mail só disse "Parcelado": a fatura diz em quantas
+            if (pg.get("tipo") or _tipo_pag(pg)) == "Crédito" and not pg.get("cartao"):  # a nota diz só "Cartão de Crédito", sem tipo
+                pg["tipo"], pg["cartao"], pg["cartao_via"] = "Crédito", cartao, "fatura"
+                if parc and (not ped["pagamento"].get("parcelas") or not pg.get("parcelas")):  # o e-mail só disse "Parcelado": a fatura diz em quantas
                     pg["parcelas"] = int(parc[1])
     if parc and not ped["pagamento"].get("parcelas"):
         ped["pagamento"]["parcelas"] = int(parc[1])
@@ -566,7 +598,7 @@ def _ja_pago(db: dict[str, Any], ped: dict[str, Any]) -> str | None:
             fb = c.get("fatura_banco") or {}
             d = _dia(c.get("emissao"))
             if (c.get("via") == "fatura" and re.search(m.NA_FATURA, fb.get("descricao") or "", re.I) and d and dp
-                    and JANELA_FATURA[0] <= (d - dp).days <= JANELA_FATURA[1] and abs((c.get("valor_pago") or 0) - _no_cartao(ped)) < 0.011):
+                    and JANELA_FATURA[0] <= (d - dp).days <= JANELA_FATURA[1] and bate_com_fatura(_no_cartao(ped), c.get("valor_pago"), fb)):
                 return "a cobrança já estava na fatura"
     return None
 
@@ -727,6 +759,8 @@ JANELA_PRINT = (-2, 2)  # dias entre o e-mail "Você comprou" e o dia do print "
 
 def _parecidos(a: str, b: str) -> int:
     """Palavras em comum entre dois nomes de produto (cortados em "…" de jeitos diferentes)."""
+    if _medidas_diferentes([a], [b]):
+        return 0
     pa, pb = _palavras(a), _palavras(b)
     return len(pa & pb) + sum(1 for x in pa for y in pb if x != y and len(x) >= 5 and (x.startswith(y) or y.startswith(x)))
 
@@ -933,7 +967,7 @@ def _solta_da_fatura(db: dict[str, Any], ped: dict[str, Any]) -> dict[str, Any] 
             continue
         d, dp = _dia(c.get("emissao")), _dia(ped["data"])
         k = next(iter(c.get("pagamentos") or []), {})
-        if (d and dp and JANELA_FATURA[0] <= (d - dp).days <= JANELA_FATURA[1] and abs((c.get("valor_pago") or 0) - _no_cartao(ped)) < 0.011
+        if (d and dp and JANELA_FATURA[0] <= (d - dp).days <= JANELA_FATURA[1] and bate_com_fatura(_no_cartao(ped), c.get("valor_pago"), fb)
                 and (not pg.get("tipo") or not pg.get("parcelas") or int(fb.get("parcelas") or 1) == int(pg["parcelas"]))
                 and (not pg.get("cartao") or k.get("cartao") == pg["cartao"])):
             cands.append(c)
@@ -1121,9 +1155,9 @@ def _fatura_parecida(db: dict[str, Any], ped: dict[str, Any]) -> dict[str, Any] 
             if n != int(pg.get("parcelas") or 1) or not d or not JANELA_FATURA[0] <= (d - dp).days <= JANELA_FATURA[1]:
                 continue
             total = round(l["valor"] * n, 2) if n > 1 else l["valor"]
-            if abs(total - soma) > max(30.0, soma) or (abs(total - soma) < 0.011 and l.get("compra")):  # longe demais: outra compra;
+            if abs(total - soma) > max(30.0, soma) or ((abs(total - soma) < 0.011 or (n > 1 and abs(total - soma) <= 0.01 * (n - 1) ** 2 + 0.001)) and l.get("compra")):  # longe demais: outra compra;
                 continue  # igual e já virou compra solta da fatura: quem junta é _solta_da_fatura
-            cands.append({"igual": abs(total - soma) < 0.011 and not l.get("compra"), "fatura": total, "pedido": soma, "linha": [fid, i],
+            cands.append({"igual": (abs(total - soma) < 0.011 or (n > 1 and abs(total - soma) <= 0.01 * (n - 1) ** 2 + 0.001)) and not l.get("compra"), "fatura": total, "pedido": soma, "linha": [fid, i],
                           "descricao": l["descricao"], "dia": str(l["data"])[:10], "cartao": f.get("cartao")})
     return cands[0] if len(cands) == 1 else None
 

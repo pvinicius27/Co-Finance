@@ -1,0 +1,37 @@
+# Novidades
+
+Cada versão sai como **Release** no GitHub. O HACS mostra o número da versão (1.0.0, 1.0.1…) e deixa escolher qual instalar: veja [Atualizar ou voltar de versão](README.md#atualizar-ou-voltar-de-versão).
+
+## 1.0.0
+
+A primeira versão com número de release. A tela nova, que estava em teste, passa a ser **a** tela do CoFinance.
+
+### Tela nova
+
+- **Quatro abas:** Resumo, A pagar, Áreas e Compras. O item **Finanças** da barra lateral e o card `custom:co-finance-card` já abrem a tela nova.
+- **Compras · busca única:** um campo só procura por loja, área, pessoa, forma de pagamento, final do cartão, número do pedido, item e valor. Uma palavra que é nome de produto procura só nos itens. O período é o mesmo seletor de mês do topo; com busca, o padrão é "Todo o período".
+- **Produto:** buscar um produto mostra cartões com o total gasto nele (e o valor da nota inteira embaixo). Tocar abre o histórico de preço: gráfico, tabela com data, loja, quantidade e preço, e o código de barras (EAN) ou o código da loja.
+- **Áreas:** ao tocar numa área, a janela mostra o gráfico e as subcategorias. "Onde gastou" aparece só ao escolher uma subcategoria, ao lado da lista. Com uma subcategoria só, aparece direto.
+- **A pagar:** o seletor do topo virou o período, com as opções 30 dias, 60 dias, 90 dias e 12 meses. A pagar conta sempre de hoje para frente, por isso o seletor de mês saiu. Em "Cartões e parcelamentos", os cartões ficam lado a lado no computador e no tablet, e rolam para o lado quando não cabem. No celular, aparecem como no Resumo, empilhados ou lado a lado.
+- A aba **Produtos** saiu do menu. O que ela mostrava agora aparece na busca de Compras.
+
+### Datas das compras
+
+- **Compra no cartão de crédito** fica no dia em que a cobrança aparece na fatura do banco. Antes de a fatura chegar, a compra em loja online (Shopee, Amazon, Mercado Livre, TikTok Shop) fica no dia do pedido, e as outras compras na data que já tinham. A data da nota fiscal não muda o dia. Pix e débito não mudam.
+- A ficha da compra mostra as datas separadas: data da compra, nota fiscal emitida, cobrança no cartão e número do pedido.
+
+### Compras
+
+- Novo botão **Compra cancelada?** na ficha, que pode ser desfeito. A ficha mostra "aguardando estorno" até o estorno aparecer na fatura, e depois "estornada".
+- **Nota × fatura:**
+  - no parcelado em que o banco mostra só a 1ª parcela, a diferença de centavos do arredondamento é aceita;
+  - na compra em marketplace, bastam o valor e o dia, porque a fatura traz o nome da plataforma e a nota sai no nome do vendedor;
+  - pedido sem cartão pega o cartão da fatura.
+- **Pedidos do Mercado Livre:** dois produtos com medida diferente (por exemplo 12V e 24V) não são tratados como a mesma compra.
+- **Fatura do Bradesco:** o leitor deixou de confundir "Total para as próximas faturas" com o total da fatura.
+- **Atalho do telefone (pagamento por aproximação):** o endereço do atalho responde quantas compras registrou (`{"ok": true, "registradas": N, "ignoradas": M}`) ou o erro (`{"ok": false, "erro": "…"}`). Assim o atalho só limpa a fila quando a compra entrou.
+- **Integrações:** o serviço `co_finance.pedido` ganhou a ação `fraldas`. Ela lista as compras de fralda das notas (data, loja, descrição, código de barras, pacotes e valor), para outro app da casa usar.
+
+## 0.0.50
+
+A última versão com a tela antiga. Ela trouxe a aba Áreas: resumo do período, rosca e lista das áreas, pontos de atenção e detalhe da área (6 meses, subcategorias, linha do tempo, veículo, lojas e quem gastou).

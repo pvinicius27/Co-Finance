@@ -71,10 +71,17 @@ class Ponte:
             j = {}
         if not isinstance(j, dict):
             j = {}
+        if str(j.get("acao") or "").strip().lower() == "applepay":
+            # pagamento pelo telefone (fila do iPhone): espera gravar e diz quantas entraram, para o Atalho só apagar a fila
+            # quando leu ao menos uma compra válida (as já recebidas antes contam como ignoradas)
+            r = await self._cupom(j)
+            if r.get("ok") is False or r.get("status") == "erro":
+                return web.json_response({"ok": False, "erro": str(r.get("mensagem") or "nenhuma compra válida")})
+            return web.json_response({"ok": True, "registradas": int(r.get("registradas") or 0), "ignoradas": int(r.get("ignoradas") or 0)})
         hass.async_create_task(self._cupom(j))  # responde já: a SEFAZ pode demorar
         return web.Response(status=200)
 
-    async def _cupom(self, j: dict[str, Any]) -> None:
+    async def _cupom(self, j: dict[str, Any]) -> dict[str, Any]:
         acao = str(j.get("acao") or "").strip().lower()
         quem = str(j.get("quem") or "")
         e_consulta = acao in ("consultar", "consulta") or (not acao and ("codigo" in j or "termo" in j))
@@ -99,11 +106,12 @@ class Ponte:
                                                                          else f"url='{u.split('?')[0][:45]}…'"))
         r = await self.rodar(pedido)
         if r.get("status") == "parcial":  # pedaços do meio não avisam
-            return
+            return r
         await self.avisar(tipo="applepay" if r.get("status") == "applepay" else "compra", status=r.get("status"), titulo=r.get("titulo", ""),
                           mensagem=r.get("mensagem", ""), quem=r.get("quem") or quem.title(), id=r.get("id", ""))
         if r.get("status") not in ("consulta", "applepay"):
             self.diario(str(r.get("mensagem") or ""))
+        return r
 
     # ---------------------------------------------------------------- lembretes de contas e faturas (de hora em hora)
     async def lembretes(self, agora: Any) -> None:

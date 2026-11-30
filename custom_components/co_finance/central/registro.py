@@ -31,6 +31,10 @@ from .juntar import juntar
 from .pedidos import encaixar_nota_nova
 
 
+def _tem_cartao(c: dict[str, Any]) -> bool:
+    return any(p.get("cartao") or p.get("tipo") in ("Pix", "Dinheiro", "Débito") for p in c.get("pagamentos") or [])
+
+
 def texto_do_pedido(ped: dict[str, Any], compra: dict[str, Any]) -> str:
     v = (compra.get("cobrado") or {}).get("valor")
     return (f" · do pedido {ped['loja']} de {str(ped['data'])[8:10]}/{str(ped['data'])[5:7]}"
@@ -106,7 +110,7 @@ def registrar(payload: dict[str, Any]) -> dict[str, Any]:
         }
         categoria = cat
         do_pedido = encaixar_nota_nova(db, compra)  # loja online: a nota é uma parte de um pedido que veio por e-mail
-        juntada = None if do_pedido else juntar(db, compra)
+        juntada = None if do_pedido and _tem_cartao(compra) else juntar(db, compra)  # pedido sem cartão: a fatura diz
         categoria = compra["categoria"]
         if not juntada and not do_pedido:
             sugerir_cartao(db, compra)
@@ -261,7 +265,7 @@ def _registrar_nota(payload: dict[str, Any], quem: Any, reembolso: Any, tipo: An
                       "quem": quem, "reembolso": reembolso_novo(reembolso),
                       "categoria": cat, "subcategoria": sub, "classe_via": via, **nota, "registrado_em": now_iso()}
             do_pedido = encaixar_nota_nova(db, compra)  # loja online: parte de um pedido que veio por e-mail
-            juntada = None if do_pedido else juntar(db, compra)
+            juntada = None if do_pedido and _tem_cartao(compra) else juntar(db, compra)  # pedido sem cartão: a fatura diz
             if not juntada and not do_pedido:
                 sugerir_cartao(db, compra)
             db["compras"].append(compra)

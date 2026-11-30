@@ -135,6 +135,11 @@ def backup_today() -> None:
 
 
 def save_db(db: dict[str, Any]) -> None:
+    try:  # lojas online: o dia no calendário segue a fatura, depois a nota, depois o pedido (datas.py)
+        from .datas import alinhar_datas
+        alinhar_datas(db)
+    except Exception:  # noqa: BLE001 - nunca impede de gravar
+        pass
     backup_today()
     db["atualizado_em"] = now_iso()
     DATA_DIR.mkdir(parents=True, exist_ok=True)

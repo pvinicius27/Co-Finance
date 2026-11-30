@@ -1,5 +1,6 @@
 """Nota que chega depois de uma compra lançada à mão (ou Apple Pay sem cupom): junta as duas numa só.
-Regras combinadas em 20/10/2026, todas obrigatórias: valor exatamente igual (nem um centavo),
+Regras combinadas em 20/10/2026, todas obrigatórias: valor exatamente igual (nem um centavo; 29/11: no parcelado da fatura
+com total estimado pela 1ª parcela, a sobra do arredondamento),
 data da nota até 7 dias da data da compra, nome da loja parecido de verdade e uma única candidata.
 Da nota fica a loja, os itens e a cópia; da compra à mão, quem comprou, cartão/parcelas, a data da compra,
 a categoria escolhida na tela e a observação. A compra à mão vai para as excluídas, marcada com a nota."""
@@ -13,7 +14,7 @@ from typing import Any
 
 from .base import adotar_nome_applepay, apelido_da_loja, norm_txt, now_iso
 from .copia import guardar_excluida
-from .pagamentos import _tipo_pag, cartao_da_carteira, data_efetiva, valor_efetivo
+from .pagamentos import _tipo_pag, bate_com_fatura, cartao_da_carteira, data_efetiva, valor_efetivo
 
 JANELA_DIAS = 7
 JANELA_APPLEPAY = 1  # compra do Apple Pay: hora exata do pagamento; a nota sai no mesmo dia (±1). O nome não precisa bater
@@ -40,6 +41,14 @@ def nomes_parecidos(a: str, b: str) -> bool:
     return SequenceMatcher(None, ja, jb).ratio() >= 0.8
 
 
+# texto da fatura de compra em marketplace: a loja do cartão é a plataforma, a nota sai no nome do vendedor
+_MARKETPLACE = re.compile(r"^\s*(AMAZON\s*MKTPLC|AMAZON\s*MARKETPLACE|MERCADO\s*LIVRE|MERCADOLIVRE|MELI|SHOPEE|MAGALU|MLP\b|AMERICANAS)", re.I)
+
+
+def _marketplace(descricao: str) -> bool:
+    return bool(descricao) and bool(_MARKETPLACE.search(descricao))
+
+
 def _dia(c: dict[str, Any]) -> date | None:
     try:
         return date.fromisoformat(str(data_efetiva(c) or "")[:10])
@@ -61,12 +70,18 @@ def candidata(db: dict[str, Any], nota: dict[str, Any]) -> dict[str, Any] | None
         ap = c.get("via") == "applepay"
         if dc is None or abs((dc - d).days) > (JANELA_APPLEPAY if ap else JANELA_DIAS):
             continue
-        if round(valor_efetivo(c) or 0, 2) != round(v, 2) and round(c.get("valor_pago") or 0, 2) != round(v, 2):
+        fb = c.get("fatura_banco") or {}
+        if (round(valor_efetivo(c) or 0, 2) != round(v, 2) and round(c.get("valor_pago") or 0, 2) != round(v, 2)
+                and not (c.get("via") == "fatura" and bate_com_fatura(v, c.get("valor_pago"), fb))):
             continue
         # o nome do Apple Pay às vezes é bem diferente da razão social ("Apae Anapolis" × "Associacao de Pais…"):
         # nele valem o valor exato e o dia; nos lançados à mão, o nome também precisa bater
         apelido = apelido_da_loja(db.get("apelidos") or {}, nota["loja"].get("cnpj") or "")
-        if not ap and not any(nomes_parecidos(c["loja"].get("nome") or "", n) for n in nomes + [apelido] if n):
+        # da fatura: vale também o texto do banco ("AMAZONMKTPLC*FHMECOMME" = vendedor FH2M E-COMMERCE); no marketplace
+        # (a fatura diz só "Amazon"/"Mercado Livre" + o vendedor) bastam o valor e o dia
+        desc = str(fb.get("descricao") or "") if c.get("via") == "fatura" else ""
+        vend = desc.split("*", 1)[1] if "*" in desc else ""
+        if not ap and not _marketplace(desc) and not any(nomes_parecidos(x, n) for x in (c["loja"].get("nome") or "", vend) if x for n in nomes + [apelido] if n):
             continue
         achadas.append(c)
     return achadas[0] if len(achadas) == 1 else None

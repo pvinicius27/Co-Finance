@@ -245,10 +245,10 @@ def _entradas(db: dict[str, Any], desde: str | None = None, ate: str | None = No
                 continue
             k = chave_produto(i, cnpj)
             g.setdefault(_grupo(db, k), []).append({  # o lançado à mão entra para ser achado (1 un, o valor da compra)
-                "data": c.get("emissao"), "loja": nome_loja(c["loja"]), "cnpj8": cnpj[:8],
+                "data": c.get("data_compra") or c.get("emissao"), "loja": nome_loja(c["loja"]), "cnpj8": cnpj[:8],  # o dia do calendário
                 "unit": i["total"] if manual else i["unit"], "qtd": 1 if manual else i.get("qtd"), "un": (i.get("un") or "").upper(), "total": i.get("total"),
                 "promo": bool(i.get("promo")), "manual": bool(manual), "compra": c["id"], "descricao": i.get("descricao") or "",
-                "chave": k, "ean": i.get("ean"), "ncm": i.get("ncm"), "quem": c.get("quem"), "categoria": c.get("categoria")})
+                "chave": k, "ean": i.get("ean"), "codigo": i.get("codigo"), "ncm": i.get("ncm"), "quem": c.get("quem"), "categoria": c.get("categoria")})
     for v in g.values():
         v.sort(key=lambda e: e["data"] or "")
     return g
@@ -272,6 +272,7 @@ def _resumo(k: str, ent: list[dict[str, Any]], db: dict[str, Any] | None = None)
     return {
         **(_classificar(db, k, ent) if db is not None else {}),
         "chave": k, "descricao": ult["descricao"], "ean": next((e["ean"] for e in reversed(ent) if e["ean"]), None),
+        "codigo": next((e.get("codigo") for e in reversed(ent) if e.get("codigo")), None), "codigo_loja": ult["loja"],  # sem código de barras: o código do produto na loja
         "descricoes": sorted({e["descricao"] for e in ent}), "un": ult["un"],
         "vezes": len({e["compra"] for e in ent}), "gasto": round(sum(e["total"] or 0 for e in ent), 2),
         "ultimo": {"unit": ult["unit"], "loja": ult["loja"], "data": ult["data"]},
@@ -279,6 +280,7 @@ def _resumo(k: str, ent: list[dict[str, Any]], db: dict[str, Any] | None = None)
         "mais_barato": {"loja": barato[0], "unit": barato[1]["unit"]} if barato else None,
         "mais_caro": {"loja": caro[0], "unit": caro[1]["unit"]} if caro and len(lojas) > 1 else None,
         "min": min(e["unit"] for e in ent), "max": max(e["unit"] for e in ent),
+        "nota": any(not e["manual"] for e in ent),  # veio de nota fiscal (o que veio só da fatura é o nome da loja, não produto)
     }
 
 
@@ -327,7 +329,7 @@ def produto(p: dict[str, Any]) -> dict[str, Any]:
     membros = sorted({e["chave"] for e in ent})
     return {"ok": True, "status": "produto", "resumo": _resumo(k, ent, db), "historico": _linhas_juntas(ent),
             "por_loja": _por_loja(ent), "membros": membros, "vinculado": [m for m in membros if m != k],
-            "parecidos": _parecidos(db, k, ent, g), **_tipos_conhecidos()}
+            "parecidos": [] if p.get("leve") else _parecidos(db, k, ent, g), **_tipos_conhecidos()}  # leve: a janela da busca não usa
 
 
 def vincular(p: dict[str, Any]) -> dict[str, Any]:
@@ -355,6 +357,48 @@ def desvincular(p: dict[str, Any]) -> dict[str, Any]:
         del v[k]
         save_db(db)
     return {"ok": True, "status": "desvinculado", "mensagem": "Produto separado de novo."}
+
+
+_FRALDA = re.compile(r"\bFRALDA")
+_NAO_FRALDA = re.compile(r"TROCADOR|LIXEIRA|POMADA|LENCO|CREME|BOLSA|SACO|ORGANIZ|BALDE|PORTA|TRAVESSEIRO|CAPA|BRINQUEDO|ESTOJO|CESTO")
+
+
+def fraldas(_: dict[str, Any]) -> dict[str, Any]:
+    """Compras de fralda (pela descrição do item na nota ou no pedido): o Co-Baby lê para o estoque e o histórico de
+    pacotes. Trocador, lixeira, pomada e afins não contam. Compra cancelada, excluída ou juntada fica de fora.
+    A farmácia abrevia ("HUGG NAT CARE RN 34U"): o item com o mesmo código de barras de uma fralda conta como ela,
+    com o nome completo dela (o Co-Baby reconhece a marca e o tamanho pelo nome)."""
+    from datetime import datetime
+    with file_lock():
+        db = load_db()
+    validas = [c for c in db["compras"] if not (c.get("cancelado") or c.get("excluida_em") or c.get("juntada_na"))]
+    eh = lambda d: bool(_FRALDA.search(d)) and not _NAO_FRALDA.search(d)
+    nome_ean: dict[str, str] = {}
+    for c in validas:
+        for i in c.get("itens") or []:
+            if i.get("ean") and eh(norm_txt(i.get("descricao") or "")) and len(i.get("descricao") or "") > len(nome_ean.get(str(i["ean"]), "")):
+                nome_ean[str(i["ean"])] = i.get("descricao") or ""  # o nome mais completo do produto (com tamanho e quantidade)
+    out = []
+    for c in validas:
+        reg = str(c.get("registrado_em") or c.get("emissao") or "")
+        try:
+            reg_ms = int(datetime.fromisoformat(reg).timestamp() * 1000)
+        except ValueError:
+            reg_ms = 0
+        loja = (c.get("pedido") or {}).get("loja") or nome_loja(c["loja"])
+        itens = c.get("itens") or []
+        for n, i in enumerate(itens):
+            desc = i.get("descricao") or ""
+            if i.get("ean") and str(i["ean"]) in nome_ean:
+                desc = nome_ean[str(i["ean"])]  # mesmo produto (código de barras), com o nome mais completo
+            elif not eh(norm_txt(desc)):
+                continue
+            pago = (c.get("cobrado") or {}).get("valor", c.get("valor_pago"))
+            valor = pago if len(itens) == 1 and pago else i.get("total")  # item único: o que foi pago (com desconto e frete)
+            out.append({"ref": f"{c['id']}:{n}", "compra": c["id"], "data": str(c.get("data_compra") or c.get("emissao") or "")[:10],
+                        "registrado_ms": reg_ms, "loja": loja, "descricao": desc, "descricao_nota": i.get("descricao") or "",
+                        "ean": i.get("ean"), "pacotes": i.get("qtd") or 1, "valor": round(float(valor or 0), 2) or None})
+    return {"ok": True, "status": "fraldas", "itens": out}
 
 
 def consultar(p: dict[str, Any]) -> dict[str, Any]:

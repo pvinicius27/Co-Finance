@@ -253,7 +253,7 @@ def _ler_bradesco_oficial(L) -> dict[str, Any]:
             continue
         if t.startswith("Total da fatura em real"):
             break
-        if t.replace("\t", " ").startswith("Total para"):
+        if t.replace("\t", " ").startswith("Total para") and not re.match(r"(?i)Total para (as )?pr[óo]ximas", t.replace("\t", " ")):  # "Total para as próximas faturas" é o parcelado futuro, não o subtotal do cartão
             mv = re.search(val_rx, t)
             if mv:
                 subtot[final] = _valor(mv[1])
@@ -276,6 +276,8 @@ def _ler_bradesco_oficial(L) -> dict[str, Any]:
             parc = mp[1] if mp and mp.start() > 2 else None
             if parc:
                 desc = desc[:mp.start()]
+            elif len(cols) > 1 and re.fullmatch(r"\d{2}/\d{2}", cols[1]):  # nome curto ("VIVA"): a parcela vem numa coluna própria
+                parc, cols = cols[1], [cols[0], *cols[2:]]
             pend = {"data": _dia(int(md[1]), int(md[2]), vence), "desc": desc, "parcela": parc}
             if len(cols) > 1:
                 mv = re.search(val_rx, " ".join(cols[1:]))

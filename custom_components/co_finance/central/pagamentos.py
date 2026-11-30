@@ -222,3 +222,21 @@ def pago_com(c: dict[str, Any]) -> list[dict[str, Any]]:
             p["valor"] = round((p["valor"] or 0) * f, 2)
         out[0]["valor"] = round(out[0]["valor"] + valor_efetivo(c) - sum(p["valor"] for p in out), 2)
     return out
+
+
+def bate_com_fatura(valor: float | None, alvo: float | None, fb: dict[str, Any] | None = None) -> bool:
+    """O valor da nota/pedido é o da compra que veio da fatura? Igual (até 1 centavo) ou, no parcelado em que o banco só
+    mostrou a 1ª parcela (total = parcela × n, estimado), a sobra do arredondamento da 1ª parcela."""
+    if valor is None or alvo is None:
+        return False
+    dif = abs(round(valor, 2) - round(alvo, 2))
+    if dif < 0.011:
+        return True
+    fb = fb or {}
+    n = int(fb.get("parcelas") or 1)
+    return bool(fb.get("total_estimado")) and n > 1 and dif <= _folga_parcelas(n)
+
+
+def _folga_parcelas(n: int) -> float:
+    """Total = 1ª parcela × n: o banco põe na 1ª o resto da divisão (até n−1 centavos), que se repete n−1 vezes na conta."""
+    return 0.01 * (n - 1) ** 2 + 0.001

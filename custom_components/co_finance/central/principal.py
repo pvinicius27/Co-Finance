@@ -12,8 +12,8 @@ from .cartoes import cartao, final_cartao, financeiro, lembretes, pagar
 from .pessoas import pessoa
 from .contas_casa import conta_casa, conta_mes
 from .registro import pedaco, registrar
-from .produtos import consultar, definir_tipo, desvincular, produto, produtos, vincular
-from .lista import anexar, apelido, desfazer_pago, detalhe, editar, excluir, listar, marcar_pago, mudanca, pagamento_lote, recuperar, apagar_excluida
+from .produtos import consultar, definir_tipo, desvincular, fraldas, produto, produtos, vincular
+from .lista import anexar, apelido, cancelar, desfazer_pago, detalhe, editar, excluir, listar, marcar_pago, mudanca, pagamento_lote, recuperar, apagar_excluida
 from .avisos import atalho_codigo, avisar, bem_salvar, config_atalho, config_avisos, pagamento_telefones
 from .lancamento import manual
 from .veiculo import km
@@ -34,8 +34,8 @@ from .manutencao import completar_bandeiras, completar_codigos, completar_notas,
 ACOES = {"completar_codigos": completar_codigos, "completar_bandeiras": completar_bandeiras, "registrar": registrar,
          "nota": nota, "consulta": consulta, "consultar": consultar, "pedaco": pedaco, "reler_nfe": reler_nfe, "recategorizar": recategorizar, "bem": bem, "ligar_bens": ligar_bens, "completar_notas": completar_notas, "completar_categorias": completar_categorias, "listar": listar, "detalhe": detalhe, "marcar_pago": marcar_pago,
          "desfazer_pago": desfazer_pago, "editar": editar, "pagamento_lote": pagamento_lote, "avisar": avisar, "config_avisos": config_avisos,
-         "config_atalho": config_atalho, "bem_salvar": bem_salvar, "atalho_codigo": atalho_codigo, "apelido": apelido, "definir_tipo": definir_tipo, "manual": manual, "excluir": excluir, "recuperar": recuperar, "km": km, "apagar_excluida": apagar_excluida, "anexar": anexar,
-         "produtos": produtos, "produto": produto, "vincular": vincular, "desvincular": desvincular, "visao": visao, "painel": painel, "itens": itens,
+         "config_atalho": config_atalho, "bem_salvar": bem_salvar, "atalho_codigo": atalho_codigo, "apelido": apelido, "definir_tipo": definir_tipo, "manual": manual, "excluir": excluir, "cancelar": cancelar, "recuperar": recuperar, "km": km, "apagar_excluida": apagar_excluida, "anexar": anexar,
+         "produtos": produtos, "fraldas": fraldas, "produto": produto, "vincular": vincular, "desvincular": desvincular, "visao": visao, "painel": painel, "itens": itens,
          "regras": regras, "regra": regra, "arvore": arvore,
          "financeiro": financeiro, "pagar": pagar, "lembretes": lembretes, "cartao": cartao, "final_cartao": final_cartao, "pessoa": pessoa, "conta_casa": conta_casa, "conta_mes": conta_mes,
          "applepay": applepay, "applepay_decidir": applepay_decidir, "cartao_aviso": cartao_aviso, "agua": agua, "agua_ler": agua_ler, "luz": luz, "luz_ler": luz_ler, "luz_apagar": luz_apagar, "mudanca": mudanca,

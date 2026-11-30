@@ -196,6 +196,8 @@ def applepay(p: dict[str, Any]) -> dict[str, Any]:
         r["mensagem"] += (f" · subiu também {'1 compra' if len(antes) == 1 else f'{len(antes)} compras'} que não tinha"
                           f"{'' if len(antes) == 1 else 'm'} chegado ({fmt_brl(soma)}), já lançada{'' if len(antes) == 1 else 's'}")
         r["atrasadas"] = [y["id"] for y in antes]
+    novas = sum(1 for _, nova in feitos if nova)
+    r["registradas"], r["ignoradas"] = novas, len(itens) - novas  # ignoradas: já recebidas antes (duplicadas) ou linha inválida
     return r
 
 
