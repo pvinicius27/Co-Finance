@@ -1067,11 +1067,12 @@ function instalarFinancas(Classe) {
     </dialog>`;
   };
 
-  // água e luz: apagar a conta do mês (lançada errado, de outra unidade…). Confirma antes; a do PDF não volta ao ler a pasta.
+  // água e luz: apagar a conta do mês (lançada errado, de outra unidade…). Confirma antes; é como se nunca tivesse entrado
+  // (ler a pasta ou o PDF de novo traz de volta)
   P._finContaApagar = function (x) {
     const qual = `${x.fonte === "agua" ? "a conta de água" : "a conta de luz"} de ${this._e(x.referencia || "")}`;
     return `<div class="fpe fconta-apagar">${this._fCmApagar === x.id
-      ? `<span class="fs">Apagar ${qual} (${this._brl(x.total)})? Ela sai de A pagar e do histórico${x.fonte_txt === "digitada" ? "" : "; ler a pasta de novo não a traz de volta"}.</span>
+      ? `<span class="fs">Apagar ${qual} (${this._brl(x.total)})? Ela sai de A pagar e do histórico${x.fonte_txt === "digitada" ? "" : ". Se o PDF continuar na pasta, ler a pasta de novo traz a conta de volta"}.</span>
          <button class="btn perigo" data-a="f-cm-sim" data-k="${this._e(x.id)}">Apagar</button><button class="btn" data-a="f-cm-apagar" data-k="">Cancelar</button>`
       : `<button class="lnk perigo" data-a="f-cm-apagar" data-k="${this._e(x.id)}">Apagar esta conta</button>`}</div>`;
   };

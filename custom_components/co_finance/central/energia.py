@@ -177,9 +177,7 @@ def luz(_: dict[str, Any]) -> dict[str, Any]:
                     "pago": _pago(db, f"luz:{c['ref']}", c["vence"])})
     out.reverse()
     cfg = (db.get("contas_casa") or {}).get("luz") or {}
-    tiradas = {t.get("arquivo") for t in (db.get("contas_tiradas") or {}).get("luz") or [] if t.get("arquivo")}  # ler a pasta de novo não traz de volta
-    return {"ok": True, "status": "luz", "nome": cfg.get("nome") or "Luz", "contas": out,
-            "arquivos": sorted({c.get("arquivo") for c in lst if c.get("arquivo")} | tiradas)}
+    return {"ok": True, "status": "luz", "nome": cfg.get("nome") or "Luz", "contas": out, "arquivos": sorted({c.get("arquivo") for c in lst if c.get("arquivo")})}
 
 
 def luz_ler(p: dict[str, Any]) -> dict[str, Any]:
@@ -200,8 +198,6 @@ def luz_ler(p: dict[str, Any]) -> dict[str, Any]:
         outra = next((x["distribuidora"] for x in lst if x.get("leitor") and x.get("distribuidora") != c["distribuidora"]), None)
         if outra:  # uma luz por casa: conta de outra distribuidora é engano (ou mudança: tire as antigas antes)
             raise Falha(f"Esta conta é da {c['distribuidora']}; as lidas até agora são da {outra}. Confira se é a conta certa.")
-        if any(t.get("ref") == c["ref"] and t.get("nf") == c.get("nf") and t.get("total") == c["total"] for t in (db.get("contas_tiradas") or {}).get("luz") or []):
-            return {"ok": True, "status": "ja", "ref": c["ref"], "mensagem": f"Luz {c['referencia']}: vocês apagaram esta conta; não entra de novo."}
         velha = next((x for x in lst if x["ref"] == c["ref"]), None)
         if velha and velha.get("nf") == c.get("nf") and velha.get("total") == c["total"]:
             return {"ok": True, "status": "ja", "ref": c["ref"], "mensagem": f"Luz {c['referencia']}: já estava lida."}
@@ -217,8 +213,8 @@ def luz_ler(p: dict[str, Any]) -> dict[str, Any]:
 
 
 def luz_apagar(p: dict[str, Any]) -> dict[str, Any]:
-    """Apaga uma conta de luz ({ref: "2026-09"}), lida do PDF ou digitada. A lida do PDF fica anotada em contas_tiradas:
-    ler a pasta de novo não a traz de volta. A marca de pago dela fica guardada."""
+    """Apaga uma conta de luz ({ref: "2026-09"}), lida do PDF ou digitada. É como se nunca tivesse entrado: ler a pasta
+    (ou o PDF) de novo traz a conta de volta. A marca de pago dela fica guardada."""
     from .dados import file_lock, load_db, save_db
     ref = str(p.get("ref") or "")
     with file_lock():
@@ -228,9 +224,6 @@ def luz_apagar(p: dict[str, Any]) -> dict[str, Any]:
         if not c:
             raise Falha("Conta de luz não encontrada.")
         lst.remove(c)
-        if not c.get("digitada"):
-            db.setdefault("contas_tiradas", {}).setdefault("luz", []).append(
-                {"ref": ref, "nf": c.get("nf"), "total": c.get("total"), "arquivo": c.get("arquivo"), "em": now_iso()})
         save_db(db)
     nome = ((db.get("contas_casa") or {}).get("luz") or {}).get("nome") or "Luz"
     return {"ok": True, "status": "luz", "mensagem": f"{nome} {c['referencia']} apagada."}

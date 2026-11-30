@@ -17,7 +17,7 @@ A primeira versão com número de release. A tela nova, que estava em teste, pas
 
 ### Contas da casa
 
-- **Apagar uma conta de água ou de luz** (lançada errado, de outra unidade…): abra a conta e vá em **Editar › Apagar esta conta**. Ela sai de A pagar e do histórico. Se veio de um PDF, ler a pasta de novo não a traz de volta.
+- **Apagar uma conta de água ou de luz** (lançada errado, de outra unidade…): abra a conta e vá em **Editar › Apagar esta conta**. Ela sai de A pagar e do histórico, como se nunca tivesse entrado: ler a pasta ou o PDF de novo traz a conta de volta. Para ela não voltar, tire o PDF errado da pasta.
 
 ### Datas das compras
 
