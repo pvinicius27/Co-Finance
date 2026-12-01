@@ -2,6 +2,10 @@
 
 Cada versão sai como **Release** no GitHub. O HACS mostra o número da versão (1.0.0, 1.0.1…) e deixa escolher qual instalar: veja [Atualizar ou voltar de versão](README.md#atualizar-ou-voltar-de-versão).
 
+## 1.0.11
+
+- **Fatura do Itaú / Latam Pass:** os encargos do rotativo que aparecem só no resumo da primeira página ("Encargos (Financiamento + moratório)") voltaram a ser lidos quando o banco escreve com letra maiúscula. Sem eles a soma das linhas não batia com o total e a fatura não era gravada.
+
 ## 1.0.10
 
 - **Resumo · Preços que mudaram:** quadro novo, logo abaixo do Mês a mês, com os produtos que subiram e os que baixaram nos últimos 90 dias (o último preço contra a compra anterior na mesma loja). Cada linha mostra o preço de antes e o de agora; tocar abre o histórico do produto; "Ver todos" abre a lista inteira.

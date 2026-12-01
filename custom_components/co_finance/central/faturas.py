@@ -411,12 +411,13 @@ def _ler_itau(L) -> dict[str, Any]:
         out.append(l)
     if not pagos:  # layout em que o pagamento só aparece no resumo da primeira página
         for _p, _x, _y, t in plano:
-            m = re.search(r"Pagamento efetuado em (\d{2}/\d{2}/\d{4})\s+(-\s?[\d.]+,\d{2})", t)
+            m = re.search(r"(?i)Pagamento efetuado em (\d{2}/\d{2}/\d{4})\s+(-\s?[\d.]+,\d{2})", t)
             if m:
                 out.append(_linha(_iso(m[1]), "Pagamento efetuado", _valor(junta(m[2])), "", tipo="pagamento"))
     # encargos do rotativo (pagou menos que o total): às vezes só vêm no resumo da primeira página, sem lançamento.
     # Entram só se faltarem exatamente eles para a conta fechar (quando vêm como lançamento, já estão nas linhas).
-    enc = _achar(plano, r"Encargos \(financiamento[^)]*\)\s+(-?[\d., ]+,\s?\d\s?\d)")
+    # sem diferenciar maiúscula: o Itaú já escreveu "(financiamento + moratório)" e "(Financiamento + moratório)" (dez/2026)
+    enc = _achar(plano, r"(?i)Encargos \(financiamento[^)]*\)\s+(-?[\d., ]+,\s?\d\s?\d)")
     if enc and total and vence:
         falta = round(_valor(junta(total)) - (_valor(junta(anterior)) if anterior else 0) - sum(l["valor"] for l in out), 2)
         if _valor(junta(enc)) > 0 and abs(falta - _valor(junta(enc))) < 0.011:
