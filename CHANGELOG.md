@@ -2,6 +2,11 @@
 
 Cada versão sai como **Release** no GitHub. O HACS mostra o número da versão (1.0.0, 1.0.1…) e deixa escolher qual instalar: veja [Atualizar ou voltar de versão](README.md#atualizar-ou-voltar-de-versão).
 
+## 1.0.10
+
+- **Resumo · Preços que mudaram:** quadro novo, logo abaixo do Mês a mês, com os produtos que subiram e os que baixaram nos últimos 90 dias (o último preço contra a compra anterior na mesma loja). Cada linha mostra o preço de antes e o de agora; tocar abre o histórico do produto; "Ver todos" abre a lista inteira.
+- **A pagar · Cartões e parcelamentos:** o desenho do cartão mostra a próxima fatura de verdade ("Fatura aberta" enquanto ela ainda pode crescer). Antes ele dizia "Fatura · vence" mas mostrava o comprometido inteiro (fatura + parcelas futuras), que continua na linha de baixo.
+
 ## 1.0.9
 
 - **Fatura › aba Compras:** cada compra da fatura agora abre a ficha dela (com a nota fiscal, os itens e as datas). Antes a lista era só texto e não abria nada.

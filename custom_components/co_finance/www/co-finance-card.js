@@ -9055,7 +9055,7 @@ registrarCartoes({ layouts: { nubankv: (p) => p.pecas(FICHAS_NUBANKV[p.k.modelo]
 const BaseNova = ComprasCard;  // mesmo arquivo
 // CARTOES: incluído acima (codigo/cartoes/)
 
-const V3_VERSION = "1.0.9";  // a versão da integração (rodapé)
+const V3_VERSION = "1.0.10";  // a versão da integração (rodapé)
 const V3_MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
 const V3_SEMANA = ["S", "T", "Q", "Q", "S", "S", "D"];  // começa na segunda
 const V3_ESCURO = "compras-v3:escuro";
@@ -10793,7 +10793,7 @@ class ComprasV3Card extends BaseV2 {
     const falta = x && !x.gasto && !x.pago && x.a_pagar != null ? x.a_pagar : null;  // antecipação informada: o que ainda falta pagar
     const sit = !x || x.gasto ? "" : x.pago ? "✓ paga" : falta !== null && falta <= 0.004 ? "✓ quitada antes"
       : `${x.vence < hoje ? "atrasada" : x.vence === hoje ? "vence hoje" : ""}${falta !== null ? `${x.vence <= hoje ? " · " : ""}falta pagar ${this._brl(falta)}` : ""}`;
-    const info = `<span class="v3f-info"><small>${x?.gasto ? this._e(x.rotulo) : x ? `Fatura · vence ${this._dataCurta(x.vence + "T12:00")}` : k.credito === false ? "Nenhum gasto este mês" : "Nenhuma fatura em aberto"}</small><b>${x ? this._brl(x.total) : "—"}</b>${sit ? `<em class="${sit.startsWith("✓") || (falta !== null && x.vence > hoje) ? "" : "atr"}">${sit}</em>` : x?.gasto ? `<em>${x.n} ${x.n === 1 ? "compra" : "compras"}</em>` : ""}</span>`;
+    const info = `<span class="v3f-info"><small>${x?.gasto ? this._e(x.rotulo) : x?.rotulo_fat ? this._e(x.rotulo_fat) : x ? `Fatura · vence ${this._dataCurta(x.vence + "T12:00")}` : k.credito === false ? "Nenhum gasto este mês" : "Nenhuma fatura em aberto"}</small><b>${x ? this._brl(x.total) : "—"}</b>${sit ? `<em class="${sit.startsWith("✓") || (falta !== null && x.vence > hoje) ? "" : "atr"}">${sit}</em>` : x?.gasto ? `<em>${x.n} ${x.n === 1 ? "compra" : "compras"}</em>` : ""}</span>`;
     const band = (cls = "") => bandeira ? `<span class="v3f-band ${cls}">${bandeira}${tier ? `<small>${this._e(k.bandeira === "Mastercard" ? tier.toLowerCase() : tier)}</small>` : ""}</span>` : "";
     const p = { k, x, c, mi, prod, tier, semTier, bid, arte, tem, logo, chipSvg, nfc, mc, mcCor, bandeira, info, band, e: (s) => this._e(s), LOGO: V3_LOGO,
       nomeBanco: () => this._finBancoNome(k), fundo: CARTOES.fundo, mcV: CARTOES.mastercard, visaV: CARTOES.visa };
@@ -11978,8 +11978,8 @@ class CoFinanceCard extends BaseV3 {
       return `<div class="v3-resumo larga c2-res">${sk(330)}${sk(360)}<div class="c2-lin">${sk(466)}${sk(466)}</div>${sk(240)}</div>`;
     }
     const ano = this._fModo !== "mes";
-    if (!this._v2Largo) return `<div class="v3-resumo c2-res">${alerta}${heroi}${cartoes}${cal}${onde}${ano ? pagos : mes}${listaPop}${this._c2PopRg || ""}${this._c2DetPop()}${this._c2AntPop()}</div>`;
-    return `<div class="v3-resumo larga c2-res">${alerta}${heroi}${cartoes}<div class="c2-lin">${cal}${onde}</div>${ano ? pagos : mes}${listaPop}${this._c2PopRg || ""}${this._c2DetPop()}${this._c2AntPop()}</div>`;
+    if (!this._v2Largo) return `<div class="v3-resumo c2-res">${alerta}${heroi}${cartoes}${cal}${onde}${ano ? pagos : mes}${this._c2Precos()}${listaPop}${this._c2PopRg || ""}${this._c2DetPop()}${this._c2AntPop()}</div>`;
+    return `<div class="v3-resumo larga c2-res">${alerta}${heroi}${cartoes}<div class="c2-lin">${cal}${onde}</div>${ano ? pagos : mes}${this._c2Precos()}${listaPop}${this._c2PopRg || ""}${this._c2DetPop()}${this._c2AntPop()}</div>`;
   }
 
 
@@ -12055,6 +12055,27 @@ class CoFinanceCard extends BaseV3 {
         <div class="c2-dtop"><span class="c2-v">${b(tot)}</span><span class="c2-d">${itens.length} ${itens.length === 1 ? "antecipação" : "antecipações"}</span></div>
         <div class="c2-antks">${chips}</div>
         <div class="v3-pop-l c2-dlist">${lista}</div></div></div>`;
+  }
+
+  // Resumo: preços que subiram e baixaram nos últimos 90 dias — o último preço de cada produto em cada loja contra a compra
+  // anterior na mesma loja (motor: produtos.variacoes). Tocar abre o histórico do produto; "Ver todos" abre a lista inteira aqui.
+  _c2Precos() {
+    const d = this._dados || {}, lim = this._c2Mais(this._finHoje(), -90), b = (v) => this._brl(v);
+    const rec = (l) => (l || []).filter((x) => String(x.data || "").slice(0, 10) >= lim);
+    const su = rec(d.subiram).sort((a, c) => c.variacao - a.variacao), ba = rec(d.baixaram).sort((a, c) => a.variacao - c.variacao);
+    if (!su.length && !ba.length) return "";
+    const todos = !!this._c2PxTodos, n = todos ? 30 : 4;
+    const cap = (s) => { const x = String(s || "").toLowerCase(); return x.charAt(0).toUpperCase() + x.slice(1); };
+    const pc = (v) => `${v > 0 ? "+" : "−"}${Math.round(Math.abs(v) * 100)}%`;
+    const lin = (x, up) => `<button class="c2-pxl" data-a="c2-prod" data-k="${this._e(x.produto)}" aria-label="${this._e(cap(x.descricao))}: de ${b(x.de)} para ${b(x.para)}, ${pc(x.variacao)}, abrir o histórico">
+        <span class="c2-pxn"><b>${this._e(cap(x.descricao))}</b><small>${this._e(x.loja || "")} · ${b(x.de)} → ${b(x.para)}</small></span>
+        <b class="c2-pxv">${b(x.para)}</b><span class="c2-pxp ${up ? "up" : "dn"}">${up ? "▲" : "▼"} ${pc(x.variacao)}</span></button>`;
+    const col = (t, l, up) => `<div class="c2-pxc"><div class="c2-pxh"><span class="c2-eb">${t}</span><small class="c2-d">${l.length} ${l.length === 1 ? "produto" : "produtos"}</small></div>
+        ${l.length ? l.slice(0, n).map((x) => lin(x, up)).join("") : `<div class="c2-d c2-pxv0">Nenhum nos últimos 90 dias.</div>`}</div>`;
+    const mais = su.length > 4 || ba.length > 4;
+    return `<section class="v3-card c2-px" aria-label="Preços que mudaram"><div class="v3-hd"><h2>Preços que mudaram <small class="c2-d">na mesma loja · últimos 90 dias · toque para ver o histórico</small></h2></div>
+      <div class="c2-pxg">${col("Subiram", su, true)}${col("Baixaram", ba, false)}</div>
+      ${mais ? `<button class="v3-link c2-pxm" data-a="c2-px-todos" aria-expanded="${todos}">${todos ? "Mostrar menos" : "Ver todos"} ›</button>` : ""}</section>`;
   }
 
   _c2DetPop() {
@@ -12194,8 +12215,11 @@ class CoFinanceCard extends BaseV3 {
     if (this._c2PcSel && !pc.some((o) => o.k.id === this._c2PcSel)) this._c2PcSel = null;
     const pcSel = this._c2PcSel;
     let noCart = "valor"; try { noCart = localStorage.getItem("cf2-nocartao") || "valor"; } catch (e) { /* sem storage */ }
-    const face = (o) => {  // no desenho: o total comprometido ou o final do cartão (escolha do usuário, guardada no navegador)
-      const tp = document.createElement("template"); tp.innerHTML = this._finCartaoFace(o.k, o.x ? { ...o.x, total: o.at + o.fut } : o.x);
+    // no desenho do cartão: a próxima fatura de verdade ("aberta" enquanto ainda pode crescer); o comprometido (fatura + parcelas
+    // futuras) fica na linha de baixo
+    const fatFace = (o) => o.x ? { ...o.x, total: o.at, gasto_mes: o.at, rotulo_fat: `${(o.x.fecha || "") > hoje ? "Fatura aberta" : "Fatura"} · vence ${this._dataCurta(o.x.vence + "T12:00")}` } : o.x;
+    const face = (o) => {  // no desenho: a próxima fatura ou o final do cartão (escolha do usuário, guardada no navegador)
+      const tp = document.createElement("template"); tp.innerHTML = this._finCartaoFace(o.k, fatFace(o));
       const fc = tp.content.querySelector(".fcface");  // o desenho é só imagem aqui: quem recebe o toque é o cartão inteiro
       if (fc) { fc.removeAttribute("data-a"); fc.removeAttribute("data-k"); fc.setAttribute("tabindex", "-1"); fc.setAttribute("aria-hidden", "true"); }
       if (noCart !== "valor") {
@@ -12247,7 +12271,7 @@ class CoFinanceCard extends BaseV3 {
     if (pc.length) {
       if (!this._c2PcVis || !pc.some((o) => o.k.id === this._c2PcVis)) this._c2PcVis = pc[0].k.id;
       const vistaP = this._c2Vista(), iP = Math.max(0, pc.findIndex((o) => o.k.id === this._c2PcVis)), oS = pc[iP];
-      const cardsP = pc.map((o) => ({ k: o.k, x: o.x ? { ...o.x, total: o.at + o.fut, gasto_mes: o.at + o.fut } : { total: o.at + o.fut, gasto_mes: o.at + o.fut } }));
+      const cardsP = pc.map((o) => ({ k: o.k, x: o.x ? fatFace(o) : { total: o.at + o.fut, gasto_mes: o.at + o.fut } }));
       const frenteP = (html) => {  // o da frente abre o cartão; os de trás só trocam (sem mexer no cartão escolhido no Resumo)
         const tp = document.createElement("template"); tp.innerHTML = html;
         for (const e of tp.content.querySelectorAll('[data-a="f-cart-sel"]')) e.setAttribute("data-a", "c2-pcvis");
@@ -13222,6 +13246,7 @@ class CoFinanceCard extends BaseV3 {
     }
     if (acao === "c2-ant") { this._c2AntAb = true; this._v3Parado = true; this._render(); return; }
     if (acao === "c2-ant-fechar") { this._c2AntAb = false; this._v3Parado = true; this._render(); return; }
+    if (acao === "c2-px-todos") { this._c2PxTodos = !this._c2PxTodos; this._v3Parado = true; this._render(); return; }
     if (acao === "c2-det-fechar") { this._c2Det = null; this._v3Parado = true; this._render(); return; }
     if (acao === "c2-det-aba" && this._c2Det) { this._c2Det.aba = el.getAttribute("data-k"); this._v3Parado = true; this._render(); return; }
     if (acao === "c2-det-quem" && this._c2Det) { this._c2Det.quem = el.getAttribute("data-k"); this._v3Parado = true; this._render(); return; }
@@ -13467,6 +13492,14 @@ class CoFinanceCard extends BaseV3 {
     .c2-pj>span{display:grid;gap:1px;min-width:0}.c2-pj b{font-weight:600;font-size:13.5px}.c2-pj .v3-bt{flex:none}
     .c2-pjc{display:grid;gap:8px}.c2-pjq{width:100%;box-sizing:border-box;padding:8px 12px;border-radius:10px;border:1px solid var(--v3-borda);background:var(--v3-card);color:var(--v3-fg);font:inherit}
     .c2-pjl{display:grid;gap:6px;max-height:300px;overflow:auto}.c2-amao{background:var(--v3-mut);color:var(--v3-mut-fg)}
+    .c2-px .v3-hd h2 small{font-weight:500;margin-left:6px}.c2-pxg{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:8px 28px}
+    .c2-pxc{min-width:0}.c2-pxh{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:2px}
+    .c2-pxl{width:100%;display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:4px 10px;align-items:center;padding:8px 4px;border:0;border-bottom:1px solid var(--v3-borda);background:none;color:inherit;font:inherit;text-align:left;cursor:pointer;border-radius:6px}
+    .c2-pxl:hover{background:var(--v3-mut)}.c2-pxl:focus-visible{outline:2px solid var(--v3-pri);outline-offset:1px}
+    .c2-pxn{min-width:0;display:grid}.c2-pxn b{font-weight:600;font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.c2-pxn small{color:var(--v3-mut-fg);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .c2-pxv{font-variant-numeric:tabular-nums;font-size:13.5px}.c2-pxp{font:700 12px Manrope,system-ui,sans-serif;padding:2px 8px;border-radius:99px;white-space:nowrap}
+    .c2-pxp.up{background:oklch(90% .07 25);color:oklch(45% .17 25)}.c2-pxp.dn{background:oklch(90% .08 150);color:oklch(38% .1 150)}
+    .c2-pxv0{padding:10px 0}.c2-pxm{margin-top:10px}
     .c2-ddia{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--v3-mut-fg);font-weight:700;margin:14px 0 2px}
     .c2-dl2{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:1px 12px;align-items:center;padding:10px 0;border:0;border-top:1px solid var(--c2-linha);background:none;color:inherit;font:inherit;text-align:left;width:100%}
     button.c2-dl2{cursor:pointer}.c2-ddia+.c2-dl2{border-top:0}
