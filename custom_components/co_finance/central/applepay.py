@@ -32,12 +32,18 @@ def _ap_parte(db: dict[str, Any], c: dict[str, Any], valor: float) -> int | None
 
 def _ap_casar_notas(db: dict[str, Any]) -> bool:
     """Apple Pay pendente + nota registrada depois (até 3 dias da compra) com o mesmo valor = veio com cupom.
-    O mesmo valor é o total da nota ou, se ela foi paga em 2+ formas, uma das partes do pagamento."""
+    O mesmo valor é o total da nota ou, se ela foi paga em 2+ formas, uma das partes do pagamento.
+    Sem nenhuma igual: uma nota só, até 180 min do pagamento e até 2% diferente, também é a mesma (fica o valor pago)."""
+    from .juntar import ap_perto, valor_pago_ap
     mudou = False
     for x in db.get("applepay") or []:
         if x.get("status") != "pendente":
             continue
         dia = date.fromisoformat(x["em"][:10])
+        usadas = {y.get("compra") for y in db.get("applepay") or [] if y is not x and y.get("compra")}
+        perto = [c for c in db["compras"] if c.get("via") != "applepay" and not c.get("excluida_em") and c["id"] not in usadas
+                 and (c.get("registrado_em") or "") >= x["em"][:19] and ap_perto(x["valor"], x["em"], c.get("valor_pago"), c.get("emissao"))]
+        achou = False
         for c in db["compras"]:
             if c.get("via") == "applepay" or c.get("excluida_em") or (c.get("registrado_em") or "") < x["em"][:19]:
                 continue
@@ -56,8 +62,16 @@ def _ap_casar_notas(db: dict[str, Any]) -> bool:
                 if x.get("cartao"):
                     cartao_da_carteira(db, c, x["cartao"], parte)  # crédito/débito explícito na nota: com o cartão da Carteira
                 adotar_nome_applepay(db, c.get("loja") or {}, x.get("loja") or "")  # o nome do Apple Pay, se a loja não tem um
-                mudou = True
+                mudou = achou = True
                 break
+        if not achou and len(perto) == 1:  # nenhuma igual, uma quase igual: a mesma compra, conta o valor pago
+            c = perto[0]
+            x["status"], x["decidido_em"], x["compra"], x["via_nota"] = "cupom", now_iso(), c["id"], True
+            if x.get("cartao"):
+                cartao_da_carteira(db, c, x["cartao"], None)
+            adotar_nome_applepay(db, c.get("loja") or {}, x.get("loja") or "")
+            valor_pago_ap(db, c, x["valor"])
+            mudou = True
     return mudou
 
 

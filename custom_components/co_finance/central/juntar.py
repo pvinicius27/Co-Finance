@@ -8,16 +8,52 @@ from __future__ import annotations
 
 import copy
 import re
-from datetime import date
+from datetime import date, datetime
 from difflib import SequenceMatcher
 from typing import Any
 
-from .base import adotar_nome_applepay, apelido_da_loja, norm_txt, now_iso
+from .base import adotar_nome_applepay, apelido_da_loja, fmt_brl, norm_txt, now_iso
 from .copia import guardar_excluida
 from .pagamentos import _tipo_pag, bate_com_fatura, cartao_da_carteira, data_efetiva, valor_efetivo
 
 JANELA_DIAS = 7
 JANELA_APPLEPAY = 1  # compra do Apple Pay: hora exata do pagamento; a nota sai no mesmo dia (±1). O nome não precisa bater
+# Apple Pay × nota com valor um pouco diferente (combinado em 01/12/2026): a hora do pagamento e a da nota até 180 min
+# uma da outra e o valor até 2% diferente = a mesma compra. Fica o valor pago (o do Apple Pay) e vai para o sino.
+AP_MINUTOS = 180
+AP_FOLGA = 0.02
+
+
+def _hora(txt: Any) -> datetime | None:
+    try:
+        h = datetime.fromisoformat(str(txt or "").replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return h if len(str(txt)) > 10 else None  # só a data, sem hora, não serve para comparar o momento
+
+
+def ap_perto(v_ap: Any, t_ap: Any, v_nota: Any, t_nota: Any) -> bool:
+    """Apple Pay e nota quase iguais: até AP_MINUTOS entre o pagamento e a nota e o valor até AP_FOLGA diferente."""
+    ha, hn = _hora(t_ap), _hora(t_nota)
+    if ha is None or hn is None or not v_ap or not v_nota:
+        return False
+    try:
+        minutos = abs((ha - hn).total_seconds()) / 60
+    except TypeError:  # uma com fuso e outra sem
+        minutos = abs((ha.replace(tzinfo=None) - hn.replace(tzinfo=None)).total_seconds()) / 60
+    return minutos <= AP_MINUTOS and abs(float(v_ap) - float(v_nota)) <= AP_FOLGA * float(v_nota) + 0.005
+
+
+def valor_pago_ap(db: dict[str, Any], nota: dict[str, Any], v_ap: float, origem: str = "pelo telefone (Apple Pay)") -> None:
+    """Apple Pay juntado com uma nota de valor um pouco diferente: conta o que foi pago e avisa no sino (Desfazer = o da nota)."""
+    from .lista import anotar_mudanca
+    v_nota = nota.get("valor_pago")
+    if v_nota is None or abs(float(v_ap) - float(v_nota)) < 0.005 or nota.get("cobrado"):
+        return
+    nota["cobrado"] = {"valor": round(float(v_ap), 2), "motivo": "Outro", "via": "applepay"}
+    anotar_mudanca(db, nota, f"Valor diferente: a nota diz {fmt_brl(v_nota)}, foi pago {fmt_brl(v_ap)} {origem}. É a mesma compra "
+                             "(mesma loja, perto da mesma hora). Ficou o valor pago. Confirmar = fica assim · Desfazer = usar o da nota.",
+                   {"cobrado": None})
 # palavras que não dizem qual é a loja (razão social, maquininha/carteira na frente do nome no Apple Pay)
 _VAZIAS = {"LTDA", "LTD", "SA", "S", "A", "ME", "MEI", "EPP", "EIRELI", "CIA", "COMERCIO", "COMERCIAL", "COM", "DE", "DA", "DO", "DAS", "DOS",
            "E", "EM", "IND", "INDUSTRIA", "SERVICOS", "SERVICO", "PRODUTOS", "BRASIL", "DO BRASIL", "MP", "PAG", "PG", "PAGSEGURO", "PAGSEG",
@@ -62,7 +98,7 @@ def candidata(db: dict[str, Any], nota: dict[str, Any]) -> dict[str, Any] | None
     if v is None or d is None:
         return None
     nomes = [nota["loja"].get("nome") or "", nota["loja"].get("fantasia") or ""]
-    achadas = []
+    achadas, perto = [], []
     for c in db.get("compras") or []:
         if c.get("origem") != "manual" or c.get("moeda") or c.get("excluida_em") or c.get("pedido"):
             continue
@@ -73,6 +109,8 @@ def candidata(db: dict[str, Any], nota: dict[str, Any]) -> dict[str, Any] | None
         fb = c.get("fatura_banco") or {}
         if (round(valor_efetivo(c) or 0, 2) != round(v, 2) and round(c.get("valor_pago") or 0, 2) != round(v, 2)
                 and not (c.get("via") == "fatura" and bate_com_fatura(v, c.get("valor_pago"), fb))):
+            if ap and ap_perto(c.get("valor_pago"), c.get("emissao"), v, nota.get("emissao")):
+                perto.append(c)  # Apple Pay quase igual (até 180 min e 2%): só vale se não houver uma igual
             continue
         # o nome do Apple Pay às vezes é bem diferente da razão social ("Apae Anapolis" × "Associacao de Pais…"):
         # nele valem o valor exato e o dia; nos lançados à mão, o nome também precisa bater
@@ -84,7 +122,9 @@ def candidata(db: dict[str, Any], nota: dict[str, Any]) -> dict[str, Any] | None
         if not ap and not _marketplace(desc) and not any(nomes_parecidos(x, n) for x in (c["loja"].get("nome") or "", vend) if x for n in nomes + [apelido] if n):
             continue
         achadas.append(c)
-    return achadas[0] if len(achadas) == 1 else None
+    if len(achadas) == 1:
+        return achadas[0]
+    return perto[0] if not achadas and len(perto) == 1 else None
 
 
 def _divergencia(db: dict[str, Any], compra: dict[str, Any], m: dict[str, Any], meu: dict[str, Any], alvo: dict[str, Any], da_nota: str) -> None:
@@ -151,6 +191,8 @@ def juntar(db: dict[str, Any], compra: dict[str, Any]) -> dict[str, Any] | None:
     obs = str(m.get("observacao") or "").strip()
     if obs:
         compra["observacao"] = obs
+    if m.get("via") == "applepay":  # pago um pouco diferente da nota (até 2%): conta o pago, com aviso no sino
+        valor_pago_ap(db, compra, m.get("valor_pago"))
     compra["juntada"] = {"manual": m["id"], "em": now_iso()}
     for x in db.get("applepay") or []:
         if x.get("compra") == m["id"]:

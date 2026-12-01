@@ -2,6 +2,10 @@
 
 Cada versão sai como **Release** no GitHub. O HACS mostra o número da versão (1.0.0, 1.0.1…) e deixa escolher qual instalar: veja [Atualizar ou voltar de versão](README.md#atualizar-ou-voltar-de-versão).
 
+## 1.0.7
+
+- **Apple Pay × nota com valor um pouco diferente:** quando a hora do pagamento e a da nota estão até 180 minutos uma da outra e o valor difere até 2%, é a mesma compra (antes só juntava com o valor exatamente igual e ficavam duas compras). Os itens vêm da nota e conta o valor pago; vai para o sino com Confirmar/Desfazer (Desfazer = usar o valor da nota). Se houver uma nota de valor igual, ela tem preferência; com duas parecidas, não junta.
+
 ## 1.0.6
 
 - **Resumo · Mês a mês em "Todo o período":** Crédito, Pix/débito e Sem forma ficam no alto, do mesmo tamanho do modo mês (antes desciam para baixo do título).
