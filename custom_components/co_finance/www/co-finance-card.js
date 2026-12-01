@@ -9051,7 +9051,7 @@ registrarCartoes({ layouts: { nubankv: (p) => p.pecas(FICHAS_NUBANKV[p.k.modelo]
 const BaseNova = ComprasCard;  // mesmo arquivo
 // CARTOES: incluído acima (codigo/cartoes/)
 
-const V3_VERSION = "1.0.3";  // a versão da integração (rodapé)
+const V3_VERSION = "1.0.4";  // a versão da integração (rodapé)
 const V3_MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
 const V3_SEMANA = ["S", "T", "Q", "Q", "S", "S", "D"];  // começa na segunda
 const V3_ESCURO = "compras-v3:escuro";
@@ -12218,17 +12218,10 @@ class CoFinanceCard extends BaseV3 {
         <div class="v3-pop-l c2p-cpopc"><div class="c2p-col2">${its.map((i) => { const x = i.x, tp = tipoDe(x); return `<div class="c2p-pl">${dChip2(x.vence)}<span class="c2p-plt"><i style="background:var(${COR[tp]})"></i>${this._e(x.tipo === "fatura" ? `Fatura ${this._c2NomeCartao(x)}` : x.nome)}</span><span class="c2-d c2p-pls">${x.previsto ? (x.media ? "previsto · média" : "previsto") : x.tipo === "fatura" ? (x.fecha && x.fecha < hoje ? "fechada" : "parcelas já lançadas") : this._e(x.fonte_txt || "")}</span><span class="c2p-plr"><b>${b(i.valor)}</b></span></div>`; }).join("") || `<div class="v3-vazio">Nada previsto neste mês.</div>`}</div>
         ${fim.length ? `<div class="c2p-mes" style="margin-top:16px"><div class="c2p-mesh"><span><b>Terminam neste mês</b> · ${fim.length}</span><span>a fatura cai <b>${b(fim.reduce((s, q) => s + q.valor, 0))}</b> por mês depois</span></div><div class="c2p-col2">${fim.map((q) => `<div class="c2p-pl">${dChip2(q.data || m + "-01")}<span class="c2p-plt">${this._e(q.loja || "Compra")}</span><span class="c2-d c2p-pls">${gSel ? "" : `${this._e(this._c2NomeCartao({ cartao: q.cartao }))} · `}última parcela ${q.de}/${q.de}</span><span class="c2p-plr"><b>${b(q.valor)}</b></span></div>`).join("")}</div></div>` : ""}</div></div></div>`;
     }
-    // uma fileira de cartões lado a lado (para comparar); se não couber na largura, rola para o lado e para certinho em cada um.
-    // Tocar num cartão abre tudo dele. Aqui fica só o Valor/Final do desenho.
+    // os cartões como no Resumo (▤ Empilhados ou ▥ Lado a lado, a escolha feita lá), no computador e no celular;
+    // tocar no da frente abre tudo dele; setas, pontinhos e arrastar trocam. Aqui fica só o Valor/Final do desenho.
     let porCart = mesPop;
     if (pc.length) {
-      const cartsH = pc.map((o) => {
-        const u = parc.filter((q) => q.cartao === o.k.id).map((q) => q.fim).sort().pop();
-        return `<div class="c2p-rcard"><div class="c2p-rface" role="button" tabindex="0" aria-haspopup="dialog" data-a="c2-pcsel" data-k="${this._e(o.k.id)}"
-            aria-label="${this._e(this._finNomeCartao(o.k))}: ${b(o.at + o.fut)} comprometido">${face(o)}</div>
-          <b class="c2p-ctot">${b(o.at + o.fut)}</b><span class="c2p-csub">comprometido${u ? ` · parcelas até ${nmM(u)}/${u.slice(2, 4)}` : ""}</span></div>`;
-      }).join("");
-      // no celular: como no Resumo (▤ Empilhados ou ▥ Lado a lado, a escolha feita lá); no computador e no tablet: a fileira
       if (!this._c2PcVis || !pc.some((o) => o.k.id === this._c2PcVis)) this._c2PcVis = pc[0].k.id;
       const vistaP = this._c2Vista(), iP = Math.max(0, pc.findIndex((o) => o.k.id === this._c2PcVis)), oS = pc[iP];
       const cardsP = pc.map((o) => ({ k: o.k, x: o.x ? { ...o.x, total: o.at + o.fut, gasto_mes: o.at + o.fut } : { total: o.at + o.fut, gasto_mes: o.at + o.fut } }));
@@ -12260,10 +12253,7 @@ class CoFinanceCard extends BaseV3 {
           <button class="c2-seta" ${prox ? `data-a="c2-pcvis" data-k="${this._e(prox)}"` : "disabled"} aria-label="Próximo cartão">${C2_ICO.dir}</button></div>${leg}</div>`;
       } else cel = `<div class="c2-cart">${frenteP(this._finPilha(cardsP, iP))}${leg}</div>`;
       porCart = `<section class="v3-card c2p-cards3"><div class="v3-hd"><h2>Cartões e parcelamentos</h2><span class="c2p-hdd"><span class="c2-d">toque num cartão para ver tudo dele</span>${opc}</span></div>
-        <div class="c2p-cel">${cel}</div>
-        <div class="c2p-rowwrap"><button class="c2-seta c2p-rs c2p-rl" data-a="c2-prow" data-k="-1" aria-label="Cartões anteriores">${C2_ICO.esq}</button>
-          <div class="c2p-row">${cartsH}</div>
-          <button class="c2-seta c2p-rs c2p-rr" data-a="c2-prow" data-k="1" aria-label="Próximos cartões">${C2_ICO.dir}</button></div></section>${parcS}${mesPop}`;
+        <div class="c2p-cel">${cel}</div></section>${parcS}${mesPop}`;
     }
     // o que já existia: cartão com Ver fatura/Antecipei, contas da casa, assinaturas, correção do histórico, antecipações que não vieram
     const velho = super._v3Pagar(), tpl = document.createElement("template"); tpl.innerHTML = velho;
@@ -12965,7 +12955,6 @@ class CoFinanceCard extends BaseV3 {
       const app = this.shadowRoot?.querySelector(".v3-app");
       if (app) for (const pp of this.shadowRoot.querySelectorAll('.v3-pop[role="dialog"]')) if (pp.parentElement !== app) app.appendChild(pp);
     }
-    { const w = this.shadowRoot?.querySelector(".c2p-rowwrap"), r = w?.querySelector(".c2p-row"); if (r) w.classList.toggle("sobra", r.scrollWidth > r.clientWidth + 4); }  // setas só quando sobra cartão escondido
     for (const s of this.shadowRoot?.querySelectorAll(".c2-leg > span") || []) { const v = s.querySelector("b")?.textContent || ""; if (/^R\$\s*-?0,00$/.test(v.trim())) s.remove(); }
     { const r = this._v2Aba === "inicio" ? this.shadowRoot?.querySelector(".c2-mrol") : null; if (r && r.scrollWidth > r.clientWidth + 2 && !r.dataset.posto) { r.scrollLeft = r.scrollWidth; r.dataset.posto = "1"; } }
     {
@@ -13107,7 +13096,6 @@ class CoFinanceCard extends BaseV3 {
     if (el?.getAttribute?.("data-a") === "v3-area-ir") { this._v2Aba = "gastos"; this._v3Area = el.getAttribute("data-k"); this._c2ArPop = el.getAttribute("data-k"); this._c2ArMes = this._c2ArSub = this._c2ArLj = null; this._v3Sub = null; this._v3IrTopo = true; this._render(); return; }
     if (acao === "c2-nocart") { try { localStorage.setItem("cf2-nocartao", el.getAttribute("data-k")); } catch (e) { /* sem storage */ } this._v3Parado = true; this._render(); return; }
     if (acao === "c2-hor") { this._c2HorP = Number(el.getAttribute("data-k")) || 30; this._v3Parado = true; this._render(); return; }
-    if (acao === "c2-prow") { const r = this.shadowRoot?.querySelector(".c2p-row"); if (r) r.scrollBy({ left: Number(el.getAttribute("data-k")) * 298, behavior: "smooth" }); return; }
     if (acao === "c2-pcvis") { this._c2PcVis = el.getAttribute("data-k"); this._v3Parado = true; this._render(); return; }
     if (acao === "c2-pcsel") { const k = el.getAttribute("data-k") || null; this._c2PcSel = k; this._c2PcPop = !!k; this._v3Parado = true; this._render(); return; }
     if (acao === "c2-pcfechar") { this._c2PcPop = false; this._v3Parado = true; this._render(); return; }  // o cartão continua escolhido: o gráfico fica nele
@@ -13351,16 +13339,9 @@ class CoFinanceCard extends BaseV3 {
     .c2-hpb{border:1px solid var(--v3-borda);background:var(--v3-card);border-radius:999px;padding:4px 10px;font:inherit;font-size:12.5px;color:var(--v3-pri);font-weight:600;cursor:pointer;text-align:left;max-width:100%;min-width:0;white-space:normal;overflow-wrap:anywhere;line-height:1.35;justify-self:start}
     .c2a-subs{display:grid;gap:2px;align-content:start;margin-top:6px}
     .c2p-cards3{isolation:isolate}  /* os cartões de A pagar sobem na frente só dentro do quadro: nunca por cima da barra de cima */
-    .c2p-rowwrap{position:relative;min-width:0;max-width:100%}.c2p-cel{display:none}  /* min-width:0: a fileira rola por dentro em vez de alargar a página */
-    @media(max-width:600px){.c2p-rowwrap{display:none}.c2p-cel{display:grid;justify-items:center}.c2p-cel>.c2-cart,.c2p-cel>.c2-leque{width:100%;max-width:380px}}
+    .c2p-cel{display:grid;justify-items:center}.c2p-cel>.c2-cart{width:100%;max-width:380px}.c2p-cel>.c2-leque{width:100%;max-width:680px}
+    @media(max-width:600px){.c2p-cel>.c2-leque{max-width:380px}}
     .c2p-leg{text-align:center;margin-top:8px}
-    .c2p-row{display:flex;gap:18px;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;padding:6px 2px 10px;justify-content:safe center;scroll-padding:0 2px}
-    .c2p-row::-webkit-scrollbar{display:none}
-    .c2p-rcard{flex:0 0 280px;scroll-snap-align:start;display:grid;grid-template-rows:1fr auto auto;gap:2px;justify-items:center;text-align:center}
-    .c2p-rface{width:100%;cursor:pointer;border-radius:14px;align-self:center}  /* cartão em pé e deitado: o valor embaixo fica na mesma altura */.c2p-rface .fcface{width:100%!important;max-width:none!important;pointer-events:none}
-    .c2p-rface:focus-visible{outline:3px solid var(--v3-pri);outline-offset:3px}
-    .c2p-rcard .c2p-ctot{margin-top:8px}
-    .c2p-rs{position:absolute;top:calc(50% - 40px);z-index:2;display:none}.c2p-rl{left:-6px}.c2p-rr{right:-6px}.c2p-rowwrap.sobra .c2p-rs{display:grid}
     .c2a-ld{display:grid;grid-template-columns:minmax(0,.85fr) minmax(0,1.4fr);gap:24px;align-items:start;margin-top:6px}
     .c2a-ld>.c2a-onde{margin-top:0;padding-top:0;border-top:0;position:relative;min-height:320px}.c2a-ld>.c2a-subs{margin-top:0}
     .c2a-ld .c2a-ondel{position:absolute;left:0;right:0;top:30px;bottom:0;overflow-y:auto;overscroll-behavior:contain;padding-right:4px}  /* as compras rolam dentro, na altura das subcategorias: a janela não fica comprida */

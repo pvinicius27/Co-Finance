@@ -2,6 +2,10 @@
 
 Cada versão sai como **Release** no GitHub. O HACS mostra o número da versão (1.0.0, 1.0.1…) e deixa escolher qual instalar: veja [Atualizar ou voltar de versão](README.md#atualizar-ou-voltar-de-versão).
 
+## 1.0.4
+
+- **A pagar · Cartões e parcelamentos:** os cartões aparecem igual ao Resumo em qualquer tela (computador e celular), seguindo a escolha feita lá (▥ Lado a lado ou ▤ Empilhados), com setas, pontinhos e arrastar para passar de um para o outro. Tocar no cartão da frente abre tudo dele. A fileira reta do computador saiu (não dava para passar os cartões com o mouse).
+
 ## 1.0.3
 
 - **Resumo · Pagamentos:** as antecipações não aparecem mais uma por uma dentro do quadro (no ano inteiro viravam um bloco enorme de texto). Fica só o resumo, por exemplo "inclui 14 antecipações (R$ 13.618,85) ›"; tocar abre a janela com o total, quanto foi antecipado em cada cartão e a lista por mês (data, cartão e a fatura que cada uma abateu).
