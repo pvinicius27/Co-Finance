@@ -9051,7 +9051,7 @@ registrarCartoes({ layouts: { nubankv: (p) => p.pecas(FICHAS_NUBANKV[p.k.modelo]
 const BaseNova = ComprasCard;  // mesmo arquivo
 // CARTOES: incluído acima (codigo/cartoes/)
 
-const V3_VERSION = "1.0.7";  // a versão da integração (rodapé)
+const V3_VERSION = "1.0.8";  // a versão da integração (rodapé)
 const V3_MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
 const V3_SEMANA = ["S", "T", "Q", "Q", "S", "S", "D"];  // começa na segunda
 const V3_ESCURO = "compras-v3:escuro";
@@ -12598,7 +12598,8 @@ class CoFinanceCard extends BaseV3 {
       const W = 560, Hh = 150, m = { l: 44, r: 16, t: 16, b: 22 }, ts = H.map((e) => new Date(String(e.data).slice(0, 10) + "T12:00").getTime());
       const t0 = Math.min(...ts), t1 = Math.max(...ts), us = H.map((e) => e.unit), lo = Math.min(...us), hi = Math.max(...us), pad = Math.max((hi - lo) * 0.15, hi * 0.05, 1);
       const X = (t) => m.l + (t1 === t0 ? 0.5 : (t - t0) / (t1 - t0)) * (W - m.l - m.r), Y = (v) => m.t + (hi + pad - v) / (hi - lo + 2 * pad) * (Hh - m.t - m.b);
-      const ticks = [lo, (lo + hi) / 2, hi].filter((v, i, a) => a.indexOf(v) === i);
+      // preços muito próximos: os números do eixo não podem ficar um em cima do outro (mínimo ~16 px entre eles)
+      const gap = Math.abs(Y(lo) - Y(hi)), ticks = (gap >= 40 ? [lo, (lo + hi) / 2, hi] : gap >= 16 ? [lo, hi] : [lo]).filter((v, i, a) => a.indexOf(v) === i);
       graf = `<svg class="c2-pg" viewBox="0 0 ${W} ${Hh}" role="img" aria-label="Preço em cada compra">${ticks.map((v) => `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(v)}" y2="${Y(v)}"/><text x="${m.l - 6}" y="${Y(v) + 4}" text-anchor="end">${this._finCurto ? this._finCurto(v) : v.toFixed(2)}</text>`).join("")}
         <polyline points="${H.map((e, i) => `${X(ts[i])},${Y(e.unit)}`).join(" ")}"/>${H.map((e, i) => `<circle cx="${X(ts[i])}" cy="${Y(e.unit)}" r="${e === menor ? 7 : 5}" fill="${cor(e.loja)}"${e === menor ? ' class="min"' : ""}/>`).join("")}
         <text x="${m.l}" y="${Hh - 6}">${dd(H[0].data)}</text><text x="${W - m.r}" y="${Hh - 6}" text-anchor="end">${dd(H[H.length - 1].data)}</text></svg>
@@ -12610,10 +12611,40 @@ class CoFinanceCard extends BaseV3 {
     const lista = `<div class="c2-phh"><span>Data</span><span>Onde</span><span>Qtd</span><span>Preço${un}</span><span></span></div>` + [...H].reverse().map((e) => {
       const a = ant.get(e), v = a && a.unit ? (e.unit - a.unit) / a.unit : null, ano = String(e.data).slice(0, 4);
       const sep = ano !== anoV && (anoV !== null || ano !== anoHoje) ? `<div class="c2-pano">${ano}</div>` : ""; anoV = ano;
-      return `${sep}<button class="c2-phl" data-a="abrir" data-id="${this._e(e.compra)}"><small>${dd(e.data)}</small><span>${this._e(e.loja)}${e.promo ? ' <i class="c2-promo">promo</i>' : ""}</span><small>${e.qtd ? this._num(e.qtd) : ""}</small><b>${b(e.unit)}</b><em class="${v > 0.004 ? "c2-sobe" : v < -0.004 ? "c2-desce" : ""}">${v == null ? "" : Math.abs(v) < 0.005 ? "=" : `${v > 0 ? "▲" : "▼"} ${Math.round(Math.abs(v) * 100)}%`}</em></button>`;
+      return `${sep}<button class="c2-phl" data-a="abrir" data-id="${this._e(e.compra)}"><small>${dd(e.data)}</small><span>${this._e(e.loja)}${e.promo ? ' <i class="c2-promo">promo</i>' : ""}${e.manual ? ' <i class="c2-promo c2-amao">à mão</i>' : ""}</span><small>${e.qtd ? this._num(e.qtd) : ""}</small><b>${b(e.unit)}</b><em class="${v > 0.004 ? "c2-sobe" : v < -0.004 ? "c2-desce" : ""}">${v == null ? "" : Math.abs(v) < 0.005 ? "=" : `${v > 0 ? "▲" : "▼"} ${Math.round(Math.abs(v) * 100)}%`}</em></button>`;
     }).join("");
     return casca(`<b class="c2a-tit">${this._e(cap(R.descricao))}</b><small class="c2-d c2a-sub">${this._e([R.tipo, R.secao].filter(Boolean).join(" · ") || "Histórico de preço")}${R.ean ? ` · <span class="c2-ean" title="Código de barras">cód. barras ${this._e(R.ean)}</span>` : R.codigo ? ` · <span class="c2-ean" title="Código do produto na loja (a nota não traz código de barras)">cód. ${this._e(R.codigo)}${R.codigo_loja ? ` (${this._e(String(R.codigo_loja).split(" ")[0])})` : ""}</span>` : ""}</small>`,
-      `${kpis}${graf}${porLoja}<span class="c2-eb c2a-h">Todas as compras <small>toque para abrir</small></span><div class="c2-phist">${lista}</div>`);
+      `${kpis}${graf}${porLoja}<span class="c2-eb c2a-h">Todas as compras <small>toque para abrir</small></span><div class="c2-phist">${lista}</div>${this._c2ProdJuntar(r, cap)}`);
+  }
+
+  // o mesmo produto comprado em outro lugar sem nota (lançado à mão) ou com outro nome: junta no histórico deste.
+  // Usa o "juntar produtos" do motor (vinculos): o de fora passa a contar como este; Separar desfaz.
+  _c2ProdJuntar(r, cap) {
+    const k = this._c2ProdK, membros = new Set(r.membros || [k]), P = this._prods || [];
+    const nomeDe = (c) => (P.find((x) => x.chave === c) || {}).descricao || String(c).split(":").pop();
+    const juntos = (r.vinculado || []).map((c) => `<div class="c2-pj"><span>${this._e(cap(nomeDe(c)))}</span><button class="v3-link" data-a="c2-prodj-sep" data-k="${this._e(c)}">Separar</button></div>`).join("");
+    let cand = "";
+    if (this._c2ProdJ) {
+      const sem = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase();
+      const q = this._c2ProdJq != null ? this._c2ProdJq : (sem(r.resumo?.descricao).match(/[A-Z]{3,}/) || [""])[0];
+      const ws = sem(q).split(/\s+/).filter((w) => w.length >= 2);
+      const lst = P.filter((x) => !membros.has(x.chave) && ws.length && ws.every((w) => new RegExp(`\\b${w}`).test(sem(`${x.descricao} ${(x.descricoes || []).join(" ")}`))))
+        .sort((a, b) => Number(a.nota) - Number(b.nota) || String(b.ultimo?.data).localeCompare(String(a.ultimo?.data))).slice(0, 12);
+      const dd = (s) => { const x = String(s || "").slice(0, 10); return x ? `${x.slice(8, 10)}/${x.slice(5, 7)}/${x.slice(2, 4)}` : ""; };
+      cand = `<div class="c2-pjc"><input class="c2-pjq" type="search" value="${this._e(q)}" placeholder="Procurar pelo nome" aria-label="Procurar o produto pelo nome">
+        <div class="c2-pjl">${lst.length ? lst.map((x) => `<div class="c2-pj"><span><b>${this._e(cap(x.descricao))}</b><small class="c2-d">${x.nota ? "" : "lançada à mão · "}${this._e(x.ultimo?.loja || "")} · ${dd(x.ultimo?.data)} · ${this._brl(x.ultimo?.unit)}</small></span>
+          <button class="v3-bt" data-a="c2-prodj-sim" data-k="${this._e(x.chave)}">É este</button></div>`).join("") : `<div class="c2-d">Nenhuma compra com esse nome.</div>`}</div></div>`;
+    }
+    return `<span class="c2-eb c2a-h">Mesmo produto em outra compra</span><div class="c2-pjs">${juntos || `<div class="c2-d">Comprou este produto em outro lugar, sem nota (lançado à mão) ou com outro nome? Junte aqui para o preço entrar no histórico.</div>`}
+      <button class="v3-link" data-a="c2-prodj" aria-expanded="${!!this._c2ProdJ}">${this._c2ProdJ ? "Fechar" : "+ Juntar uma compra deste produto"}</button>${cand}</div>`;
+  }
+
+  // junta/separa e recarrega a janela e a lista de produtos (os cartões da busca também mudam)
+  _c2ProdJuntarFeito(r) {
+    const k = this._c2ProdK;
+    this._c2ProdCache = null; this._c2ProdJ = false; this._c2ProdJq = null; this._aviso = r?.mensagem || null;
+    this._api({ acao: "produtos" }).then((x) => { this._prods = x.produtos || this._prods; this._prodSecoes = x.secoes || this._prodSecoes; }, () => {})
+      .finally(() => { this._c2ProdK = null; this._c2ProdD = null; this._c2AbrirProd(k); const l = this.shadowRoot?.getElementById("v3-lista"); if (l && String(this._v3Busca || "").trim()) { l.innerHTML = this._v3ComprasCorpo(); this._c2Ligar(l); } });
   }
 
   _c2AbrirProd(k) {
@@ -13024,6 +13055,13 @@ class CoFinanceCard extends BaseV3 {
     if (!raiz || this._c2Ouvindo) return;
     this._c2Ouvindo = true;
     raiz.addEventListener("input", (ev) => {  // busca em Compras: espera parar de digitar e troca só a lista (não a tela toda)
+      if (ev.target?.classList?.contains("c2-pjq")) {  // janela do produto: procurar a compra para juntar (refaz só a janela, o cursor fica no campo)
+        ev.stopImmediatePropagation();
+        this._c2ProdJq = ev.target.value; const pos = ev.target.selectionStart;
+        clearTimeout(this._c2PjT);
+        this._c2PjT = setTimeout(() => { this._c2PoeProd(); const i = this.shadowRoot?.querySelector(".c2-pjq"); if (i) { i.focus(); try { i.setSelectionRange(pos, pos); } catch (_) { /* ok */ } } }, 200);
+        return;
+      }
       if (ev.target?.id !== "v3-busca") return;
       ev.stopImmediatePropagation();  // no lugar da busca de cada tecla do v3
       this._v3Busca = ev.target.value;
@@ -13131,6 +13169,12 @@ class CoFinanceCard extends BaseV3 {
     if (acao === "c2-arcmp") { this._c2ArCmp = el.getAttribute("data-k"); this._v3Parado = true; this._render(); return; }
     if (acao === "c2-artodas") { this._c2ArTodas = !this._c2ArTodas; this._v3Parado = true; this._render(); return; }
     if (acao === "c2-prod") { this._c2AbrirProd(el.getAttribute("data-k")); return; }
+    if (acao === "c2-prodj") { this._c2ProdJ = !this._c2ProdJ; this._c2ProdJq = null; this._c2PoeProd(); return; }
+    if (acao === "c2-prodj-sim" || acao === "c2-prodj-sep") {
+      const pedido = acao === "c2-prodj-sim" ? { acao: "vincular", de: el.getAttribute("data-k"), para: this._c2ProdK } : { acao: "desvincular", chave: el.getAttribute("data-k") };
+      this._api(pedido).then((r) => this._c2ProdJuntarFeito(r), (e) => { this._aviso = "⚠ " + (e.message || e); this._c2PoeProd(); });
+      return;
+    }
     if (acao === "c2-prod-fechar") { this._c2ProdK = this._c2ProdD = null; this._c2PoeProd(); return; }
     if (acao === "c2-prod-todos") { this._c2ProdTodos = !this._c2ProdTodos; const l = this.shadowRoot?.getElementById("v3-lista"); if (l) { l.innerHTML = this._v3ComprasCorpo(); this._c2Ligar(l); } return; }
     if (acao === "abrir" && this._c2ProdK) { this._c2ProdK = this._c2ProdD = null; }  // compra tocada no histórico de preço: a janela do produto fecha
@@ -13415,6 +13459,10 @@ class CoFinanceCard extends BaseV3 {
     .c2-antks{display:flex;flex-wrap:wrap;gap:8px;padding:0 18px 6px;flex:none}.c2-antk{display:grid;gap:1px;padding:6px 10px;border-radius:10px;background:var(--v3-mut);font-size:12px}
     .c2-antk small{color:var(--v3-mut-fg);font-size:11px}.c2-antk b{font-variant-numeric:tabular-nums}
     .c2-antm{display:flex;justify-content:space-between;gap:10px}.c2-antm span:last-child{font-variant-numeric:tabular-nums}
+    .c2-pjs{display:grid;gap:8px}.c2-pj{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px;border-radius:10px;background:var(--v3-mut)}
+    .c2-pj>span{display:grid;gap:1px;min-width:0}.c2-pj b{font-weight:600;font-size:13.5px}.c2-pj .v3-bt{flex:none}
+    .c2-pjc{display:grid;gap:8px}.c2-pjq{width:100%;box-sizing:border-box;padding:8px 12px;border-radius:10px;border:1px solid var(--v3-borda);background:var(--v3-card);color:var(--v3-fg);font:inherit}
+    .c2-pjl{display:grid;gap:6px;max-height:300px;overflow:auto}.c2-amao{background:var(--v3-mut);color:var(--v3-mut-fg)}
     .c2-ddia{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--v3-mut-fg);font-weight:700;margin:14px 0 2px}
     .c2-dl2{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:1px 12px;align-items:center;padding:10px 0;border:0;border-top:1px solid var(--c2-linha);background:none;color:inherit;font:inherit;text-align:left;width:100%}
     button.c2-dl2{cursor:pointer}.c2-ddia+.c2-dl2{border-top:0}
