@@ -2,6 +2,11 @@
 
 Cada versão sai como **Release** no GitHub. O HACS mostra o número da versão (1.0.0, 1.0.1…) e deixa escolher qual instalar: veja [Atualizar ou voltar de versão](README.md#atualizar-ou-voltar-de-versão).
 
+## 1.0.5
+
+- **A pagar · Cartões e parcelamentos:** tocar no cartão da frente voltou a abrir a janela com tudo do cartão (no "Lado a lado" o toque não chegava).
+- **Mais espaço para os cartões:** no computador o leque ocupa a largura do quadro e espaça os cartões até os de trás aparecerem inteiros; em tela menor ele aperta sozinho, e no celular fica como antes.
+
 ## 1.0.4
 
 - **A pagar · Cartões e parcelamentos:** os cartões aparecem igual ao Resumo em qualquer tela (computador e celular), seguindo a escolha feita lá (▥ Lado a lado ou ▤ Empilhados), com setas, pontinhos e arrastar para passar de um para o outro. Tocar no cartão da frente abre tudo dele. A fileira reta do computador saiu (não dava para passar os cartões com o mouse).

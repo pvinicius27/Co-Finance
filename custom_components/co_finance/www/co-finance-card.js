@@ -9051,7 +9051,7 @@ registrarCartoes({ layouts: { nubankv: (p) => p.pecas(FICHAS_NUBANKV[p.k.modelo]
 const BaseNova = ComprasCard;  // mesmo arquivo
 // CARTOES: incluído acima (codigo/cartoes/)
 
-const V3_VERSION = "1.0.4";  // a versão da integração (rodapé)
+const V3_VERSION = "1.0.5";  // a versão da integração (rodapé)
 const V3_MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
 const V3_SEMANA = ["S", "T", "Q", "Q", "S", "S", "D"];  // começa na segunda
 const V3_ESCURO = "compras-v3:escuro";
@@ -12228,7 +12228,8 @@ class CoFinanceCard extends BaseV3 {
       const frenteP = (html) => {  // o da frente abre o cartão; os de trás só trocam (sem mexer no cartão escolhido no Resumo)
         const tp = document.createElement("template"); tp.innerHTML = html;
         for (const e of tp.content.querySelectorAll('[data-a="f-cart-sel"]')) e.setAttribute("data-a", "c2-pcvis");
-        const fr = tp.content.querySelector(".fpilha > .fcface, .c2-cf.on > .fcface") || tp.content.querySelector(".fcface");
+        // no "lado a lado" o desenho não recebe toque (pointer-events:none, para arrastar): quem abre é a moldura da frente
+        const fr = tp.content.querySelector(".fpilha > .fcface") || tp.content.querySelector(".c2-cf.on") || tp.content.querySelector(".fcface");
         if (fr) {
           fr.setAttribute("data-a", "c2-pcsel"); fr.setAttribute("data-k", oS.k.id); fr.setAttribute("role", "button"); fr.setAttribute("tabindex", "0");
           fr.setAttribute("aria-haspopup", "dialog"); fr.setAttribute("aria-label", `${this._finNomeCartao(oS.k)}: ver tudo dele`); fr.style.cursor = "pointer";
@@ -13055,7 +13056,8 @@ class CoFinanceCard extends BaseV3 {
       const palco = ev.target.closest?.(".c2-palco");
       if (!palco || ev.button > 0) return;
       const cfs = [...palco.querySelectorAll(".c2-cf")], i0 = cfs.findIndex((c) => c.classList.contains("on"));
-      const passo = parseFloat(getComputedStyle(palco).getPropertyValue("--passo")) || 156;
+      const viz = cfs[Math.max(0, i0) + 1] || cfs[Math.max(0, i0) - 1], cen = (e) => { const r = e.getBoundingClientRect(); return r.left + r.width / 2; };
+      const passo = (viz && cfs[Math.max(0, i0)] ? Math.abs(cen(viz) - cen(cfs[Math.max(0, i0)])) : 0) || parseFloat(getComputedStyle(palco).getPropertyValue("--passo")) || 156;
       ar = { palco, x0: ev.clientX, i0: Math.max(0, i0), passo, moveu: false, f: 0, id: ev.pointerId };
     });
     raiz.addEventListener("pointermove", (ev) => {
@@ -13339,7 +13341,8 @@ class CoFinanceCard extends BaseV3 {
     .c2-hpb{border:1px solid var(--v3-borda);background:var(--v3-card);border-radius:999px;padding:4px 10px;font:inherit;font-size:12.5px;color:var(--v3-pri);font-weight:600;cursor:pointer;text-align:left;max-width:100%;min-width:0;white-space:normal;overflow-wrap:anywhere;line-height:1.35;justify-self:start}
     .c2a-subs{display:grid;gap:2px;align-content:start;margin-top:6px}
     .c2p-cards3{isolation:isolate}  /* os cartões de A pagar sobem na frente só dentro do quadro: nunca por cima da barra de cima */
-    .c2p-cel{display:grid;justify-items:center}.c2p-cel>.c2-cart{width:100%;max-width:380px}.c2p-cel>.c2-leque{width:100%;max-width:680px}
+    .c2p-cel{display:grid;justify-items:center}.c2p-cel>.c2-cart{width:100%;max-width:380px}.c2p-cel>.c2-leque{width:100%;container-type:inline-size}
+    .c2p-cel .c2-palco{--passo:clamp(156px,calc((100cqw - 220px) / 4),300px)}  /* largura sobrando: cartões de trás inteiros; tela menor: encolhe */
     @media(max-width:600px){.c2p-cel>.c2-leque{max-width:380px}}
     .c2p-leg{text-align:center;margin-top:8px}
     .c2a-ld{display:grid;grid-template-columns:minmax(0,.85fr) minmax(0,1.4fr);gap:24px;align-items:start;margin-top:6px}
