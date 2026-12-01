@@ -9051,7 +9051,7 @@ registrarCartoes({ layouts: { nubankv: (p) => p.pecas(FICHAS_NUBANKV[p.k.modelo]
 const BaseNova = ComprasCard;  // mesmo arquivo
 // CARTOES: incluído acima (codigo/cartoes/)
 
-const V3_VERSION = "1.0.5";  // a versão da integração (rodapé)
+const V3_VERSION = "1.0.6";  // a versão da integração (rodapé)
 const V3_MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
 const V3_SEMANA = ["S", "T", "Q", "Q", "S", "S", "D"];  // começa na segunda
 const V3_ESCURO = "compras-v3:escuro";
@@ -10409,9 +10409,11 @@ class ComprasV3Card extends BaseV2 {
   _v3Comparar(grande, soma, chipsF = "") {
     const hoje = this._mesDe(new Date());
     const todos = [...new Set(Object.keys(soma).filter((m) => soma[m] > 0 && m <= hoje).map((m) => m.slice(0, 4)))].sort();
-    if (!this._v3Anos?.length || !this._v3Anos.every((a) => todos.includes(a))) this._v3Anos = todos.slice(-3);
+    this._v3AnosTodos = todos;
+    if (!this._v3Anos?.length || !this._v3Anos.every((a) => todos.includes(a))) this._v3Anos = [...todos];
     const anos = [...this._v3Anos].sort(), um = anos.length === 1;
-    const tom = (a) => { const i = anos.length - 1 - anos.indexOf(a); return i <= 0 ? "var(--v3-pri)" : `color-mix(in srgb,var(--v3-pri) ${i === 1 ? 55 : 28}%,var(--v3-acc))`; };
+    // o ano mais recente no verde forte; os outros, cada um num tom mais claro (com 3 anos: 100 · 55 · 28)
+    const tom = (a) => { const i = anos.length - 1 - anos.indexOf(a), n = anos.length; return i <= 0 ? "var(--v3-pri)" : `color-mix(in srgb,var(--v3-pri) ${n <= 3 ? (i === 1 ? 55 : 28) : Math.round(85 - (i - 1) * 65 / Math.max(1, n - 2))}%,var(--v3-acc))`; };
     const mm = Array.from({ length: 12 }, (_, i) => String(i + 1).padStart(2, "0")), nomeM = (m) => V3_MESES[Number(m) - 1];
     const mx = Math.max(1, ...anos.flatMap((a) => mm.map((m) => soma[`${a}-${m}`] || 0)));
     const sel = this._v3MmSel || hoje.slice(5, 7), total = anos.reduce((s, a) => s + mm.reduce((t, m) => t + (soma[`${a}-${m}`] || 0), 0), 0);
@@ -10421,10 +10423,14 @@ class ComprasV3Card extends BaseV2 {
     }).join("")}</div><small>${nomeM(m).slice(0, 3)}</small></div>`).join("");
     const det = `<div class="v3-cmp-d"><b>${nomeM(sel)}</b>${anos.map((a) => `${a}-${sel}` > hoje ? `<span class="v3-cmp-x off"><i style="background:${tom(a)}"></i>${a} · ainda não</span>`
       : `<button class="v3-cmp-x" data-a="v2-per-mes" data-k="${a}-${sel}" aria-label="Abrir ${nomeM(sel)} de ${a}"><i style="background:${tom(a)}"></i>${a} · ${this._brl(soma[`${a}-${sel}`] || 0)}${V3_SVG("dir")}</button>`).join("")}</div>`;
-    const chips = todos.length > 1 ? `<div class="v3-cmp-anos" role="group" aria-label="Anos no gráfico">${todos.map((a) => `<button class="${anos.includes(a) ? "on" : ""}" aria-pressed="${anos.includes(a)}" data-a="v3-ano-cmp" data-k="${a}">${anos.includes(a) ? `<i style="background:${tom(a)}"></i>` : ""}${a}</button>`).join("")}</div>` : "";
+    // anos: um seletor com caixinhas (como o de período), marcar quantos quiser para comparar; sempre fica pelo menos um
+    const rot = anos.length === todos.length ? (todos.length > 1 ? "Todos os anos" : anos[0]) : anos.length > 3 ? `${anos.length} anos` : anos.join(", ");
+    const chips = todos.length > 1 ? `<span class="v3-cmp-sel"><button class="v3-cmp-selbt" data-a="v3-anos-ab" aria-haspopup="true" aria-expanded="${!!this._v3AnosAb}">${this._e(rot)}<span aria-hidden="true">▾</span></button>${this._v3AnosAb ? `<div class="v3-cmp-popf" data-a="v3-anos-ab"></div>
+      <div class="v3-cmp-pop" role="group" aria-label="Anos no gráfico"><label class="v3-cmp-tudo"><input type="checkbox" data-a="v3-ano-todos" ${anos.length === todos.length ? "checked" : ""}>Todos os anos</label>
+        ${[...todos].reverse().map((a) => `<label><input type="checkbox" data-a="v3-ano-cmp" data-k="${a}" ${anos.includes(a) ? "checked" : ""}>${anos.includes(a) ? `<i style="background:${tom(a)}"></i>` : `<i class="off"></i>`}${a}</label>`).join("")}</div>` : ""}</span>` : "";
     const sub = um ? `${anos[0]} · ${this._brl(total)}` : "por ano · toque num mês";
-    return `<section class="v3-card v3-mmc v3-cmp${grande ? " v3-mm-g" : ""}${um ? " v3-mm12" : ""}"><div class="v3-hd"><h2>Mês a mês <small class="v3-mm-sub">${this._e(sub)}${um ? `<span class="v3-mm-emmil"> · em R$ mil</span>` : ""}</small></h2>${chips}</div>
-      ${chipsF}<div class="v3-cmp-mm">${grupos}</div>${det}</section>`;
+    return `<section class="v3-card v3-mmc v3-cmp${grande ? " v3-mm-g" : ""}${um ? " v3-mm12" : ""}"><div class="v3-hd"><h2>Mês a mês <small class="v3-mm-sub">${this._e(sub)}${um ? `<span class="v3-mm-emmil"> · em R$ mil</span>` : ""}</small></h2><span class="v3-mm-hd">${chipsF}${chips}</span></div>
+      <div class="v3-cmp-mm">${grupos}</div>${det}</section>`;
   }
 
   // como foi pago: um chip por cartão ou forma (tocar abre as compras daquele meio)
@@ -11198,11 +11204,16 @@ class ComprasV3Card extends BaseV2 {
     if (a === "v3-ciclo") { this._v3CicloPop = !this._v3CicloPop; this._v3Parado = true; this._render(); return; }  // Detalhes do cartão (abre / fecha)
     if (a === "v3-dia-fechar") { this._v3DiaPop = false; this._v3Parado = true; this._render(); return; }
     if (a === "v3-mmsel") { this._v3MmSel = k; this._render(); return; }
-    if (a === "v3-ano-cmp") {  // liga/desliga o ano no gráfico; ligar o 4º desliga o mais antigo que estava ligado; sempre fica um
+    if (a === "v3-ano-cmp") {  // caixinha do ano: marca/desmarca no gráfico; sempre fica pelo menos um
       const l = [...(this._v3Anos || [])];
-      if (l.includes(k)) { if (l.length > 1) l.splice(l.indexOf(k), 1); } else { l.push(k); while (l.length > 3) l.shift(); }
-      this._v3Anos = l; this._render(); return;
+      if (l.includes(k)) { if (l.length > 1) l.splice(l.indexOf(k), 1); } else l.push(k);
+      this._v3Anos = l; this._v3Parado = true; this._render(); return;
     }
+    if (a === "v3-ano-todos") {  // marcar = todos os anos; desmarcar (com todos marcados) = só o mais recente, para escolher do zero
+      const T = this._v3AnosTodos || this._v3Anos || [];
+      this._v3Anos = (this._v3Anos || []).length === T.length ? T.slice(-1) : [...T]; this._v3Parado = true; this._render(); return;
+    }
+    if (a === "v3-anos-ab") { this._v3AnosAb = !this._v3AnosAb; this._v3Parado = true; this._render(); return; }
     if (a === "v3-per") {  // tocar no mês ou no ano escolhido abre a escolha; tocar de novo fecha
       this._v2Per = !this._v2Per; this._v2PerVista = this._fModo === "mes" ? "mes" : "anos"; this._v2PerAno = null; this._v2Mais = false; this._render(); return;
     }
@@ -11577,6 +11588,14 @@ class ComprasV3Card extends BaseV2 {
     .v3-mm button i,.v3-mm button small{min-width:0;overflow:hidden}
     /* Tudo: comparação por ano */
     .v3-cmp .v3-hd{flex-wrap:wrap;align-items:flex-start}
+    .v3-cmp-sel{position:relative;display:inline-flex}
+    .v3-cmp-selbt{border:1px solid var(--v3-borda);background:var(--v3-card);border-radius:99px;padding:3px 12px;min-height:30px;font:600 12px/1.4 Manrope,system-ui,sans-serif;color:var(--v3-fg);cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+    .v3-cmp-popf{position:fixed;inset:0;z-index:30}
+    .v3-cmp-pop{position:absolute;right:0;top:calc(100% + 6px);z-index:31;min-width:170px;display:grid;gap:2px;padding:8px;border-radius:12px;background:var(--v3-card);border:1px solid var(--v3-borda);box-shadow:0 10px 30px rgba(0,0,0,.25)}
+    .v3-cmp-pop label{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:8px;font:600 13px Manrope,system-ui,sans-serif;color:var(--v3-fg);cursor:pointer}
+    .v3-cmp-pop label:hover{background:var(--v3-mut)}.v3-cmp-pop input{width:16px;height:16px;margin:0;accent-color:var(--v3-pri);cursor:pointer}
+    .v3-cmp-pop label.v3-cmp-tudo{border-bottom:1px solid var(--v3-borda);border-radius:8px 8px 0 0;margin-bottom:2px}
+    .v3-cmp-pop i{width:9px;height:9px;border-radius:3px;display:inline-block;flex:none}.v3-cmp-pop i.off{background:var(--v3-mut)}
     .v3-cmp-anos{display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end}
     .v3-cmp-anos button{border:1px solid var(--v3-borda);background:var(--v3-card);border-radius:99px;padding:3px 10px;min-height:30px;font:600 12px/1.4 Manrope,system-ui,sans-serif;color:var(--v3-mut-fg);cursor:pointer;display:inline-flex;align-items:center;gap:6px}
     .v3-cmp-anos button.on{color:var(--v3-fg);border-color:color-mix(in srgb,var(--v3-fg) 45%,transparent)}
@@ -11602,7 +11621,7 @@ class ComprasV3Card extends BaseV2 {
 .v3-mmf em u.h,.v3-mm-f i.h,.v3-mmtip i.h{background:#f59e0b}.v3-mmf em u.s,.v3-mm-f i.s,.v3-mmtip i.s{background:#9ca3af}
 .v3-mmf button.tip em{outline:2px solid var(--v3-fg);outline-offset:1px}
 .v3-mm-hd{display:flex;align-items:center;gap:10px;margin-left:auto;flex-wrap:wrap;justify-content:flex-end}.v3-mm-hd .v3-link{margin-left:0}
-.v3-mm-f{display:flex;flex-wrap:wrap;gap:6px;margin:0}.v3-cmp .v3-mm-f{margin:-2px 0 10px}.v3-mm-f button{font:inherit;font-size:12px;display:inline-flex;align-items:center;gap:5px;min-height:30px;padding:3px 10px;border-radius:999px;border:1px solid var(--v3-borda,rgba(127,127,127,.3));background:transparent;color:var(--v3-fg);cursor:pointer}
+.v3-mm-f{display:flex;flex-wrap:wrap;gap:6px;margin:0}.v3-cmp .v3-mm-f{margin:0}.v3-mm-f button{font:inherit;font-size:12px;display:inline-flex;align-items:center;gap:5px;min-height:30px;padding:3px 10px;border-radius:999px;border:1px solid var(--v3-borda,rgba(127,127,127,.3));background:transparent;color:var(--v3-fg);cursor:pointer}
 .v3-mm-f button.on{background:var(--v3-fg);color:var(--v3-bg,#fff);border-color:var(--v3-fg)}.v3-mm-f i{width:10px;height:10px;border-radius:50%;display:inline-block}
 .v3-mmtip{position:absolute;bottom:calc(100% - 4px);z-index:5;display:grid;gap:3px;min-width:200px;padding:8px 10px;border-radius:10px;background:var(--v3-card,#fff);color:var(--v3-fg);box-shadow:0 6px 20px rgba(0,0,0,.22);font-size:12px;white-space:nowrap}
 .v3-mmtip-n{display:block;white-space:normal;max-width:240px;color:var(--v3-mut-fg);font-size:11.5px;margin-top:2px}.v3-mmtip i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px;vertical-align:-1px}.v3-mmtip .v3-link{padding:2px 0;min-height:24px;margin:0;justify-self:start;display:inline-flex;white-space:nowrap}.v3-mm button small{font-size:12px;color:var(--v3-mut-fg)}.v3-mm button.on small{color:var(--v3-fg);font-weight:600}

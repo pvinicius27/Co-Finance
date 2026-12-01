@@ -2,6 +2,11 @@
 
 Cada versão sai como **Release** no GitHub. O HACS mostra o número da versão (1.0.0, 1.0.1…) e deixa escolher qual instalar: veja [Atualizar ou voltar de versão](README.md#atualizar-ou-voltar-de-versão).
 
+## 1.0.6
+
+- **Resumo · Mês a mês em "Todo o período":** Crédito, Pix/débito e Sem forma ficam no alto, do mesmo tamanho do modo mês (antes desciam para baixo do título).
+- **Escolher os anos para comparar:** os botões de ano viraram um seletor com caixinhas ("Todos os anos", "2024, 2025"…). Marque quantos anos quiser; o gráfico mostra só os marcados. "Todos os anos" marca tudo; desmarcar deixa só o mais recente. Cada ano ganha um tom próprio de verde.
+
 ## 1.0.5
 
 - **A pagar · Cartões e parcelamentos:** tocar no cartão da frente voltou a abrir a janela com tudo do cartão (no "Lado a lado" o toque não chegava).
