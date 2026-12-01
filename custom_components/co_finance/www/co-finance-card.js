@@ -6902,6 +6902,8 @@ class ComprasCard extends HTMLElement {
     .it .ds{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
     .it em{font-style:normal;font-size:10.5px;border:1px solid currentColor;border-radius:4px;padding:0 3px;opacity:.75}
     .it.q{opacity:.75;font-size:11.5px}
+    .it-ab{display:block;width:100%;border:0;background:none;padding:2px 4px;margin:0 -4px;font:inherit;color:inherit;text-align:left;cursor:pointer;border-radius:4px;box-sizing:content-box}
+    .it-ab:hover,.it-ab:focus-visible{background:color-mix(in srgb,currentColor 8%,transparent)}
     .it .sobe{color:#b3261e;font-weight:600} .it .desce{color:#1f7a55;font-weight:600}
     .it .ant{font-size:10.5px;opacity:.85;margin-left:2px} .it.q.ant{display:block;margin-top:-2px}
     .tot{display:flex;justify-content:space-between;font-weight:700;font-size:14px}
@@ -7674,7 +7676,9 @@ class ComprasV2Card extends Base {
     } else if (vista === "nota") {
       const linha = (a, b) => `<div class="it"><span class="ds">${a}</span><span class="vt">${b}</span></div>`;
       const corpoNota = fat
-        ? ((x.itens || []).length ? (x.itens || []).map((i) => `${linha(this._e(i.loja), this._brl(i.valor))}<div class="it q"><span>${dc(i.data)} · ${this._e(i.quem || "")}${i.de > 1 ? ` · parcela ${i.parcela}/${i.de}` : ""}</span><span></span></div>`).join("")
+        ? ((x.itens || []).length ? (x.itens || []).map((i) => { // cada compra da fatura abre a ficha dela (com a nota)
+            const h = `${linha(this._e(i.loja), this._brl(i.valor))}<div class="it q"><span>${dc(i.data)} · ${this._e(i.quem || "")}${i.de > 1 ? ` · parcela ${i.parcela}/${i.de}` : ""}</span><span>${i.compra ? "abrir ›" : ""}</span></div>`;
+            return i.compra ? `<button class="it-ab" data-a="abrir" data-id="${this._e(i.compra)}" aria-label="Abrir a compra ${this._e(i.loja)}">${h}</button>` : h; }).join("")
           : `<div class="c">Nenhuma compra lançada nesta fatura${x.banco ? " (valor lido do banco)" : ""}.</div>`)
         : [linha("Referência", this._e(x.referencia || "")), linha("Vencimento", dc(x.vence)),
           x.fonte === "recorrente" && x.faixas && !pg ? linha(`Até ${dc(x.faixas.ate)}`, this._brl(x.faixas.valor)) + linha("Depois", this._brl(x.faixas.depois)) : "",
@@ -9051,7 +9055,7 @@ registrarCartoes({ layouts: { nubankv: (p) => p.pecas(FICHAS_NUBANKV[p.k.modelo]
 const BaseNova = ComprasCard;  // mesmo arquivo
 // CARTOES: incluído acima (codigo/cartoes/)
 
-const V3_VERSION = "1.0.8";  // a versão da integração (rodapé)
+const V3_VERSION = "1.0.9";  // a versão da integração (rodapé)
 const V3_MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
 const V3_SEMANA = ["S", "T", "Q", "Q", "S", "S", "D"];  // começa na segunda
 const V3_ESCURO = "compras-v3:escuro";

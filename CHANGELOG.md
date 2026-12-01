@@ -2,6 +2,10 @@
 
 Cada versão sai como **Release** no GitHub. O HACS mostra o número da versão (1.0.0, 1.0.1…) e deixa escolher qual instalar: veja [Atualizar ou voltar de versão](README.md#atualizar-ou-voltar-de-versão).
 
+## 1.0.9
+
+- **Fatura › aba Compras:** cada compra da fatura agora abre a ficha dela (com a nota fiscal, os itens e as datas). Antes a lista era só texto e não abria nada.
+
 ## 1.0.8
 
 - **Juntar o mesmo produto de outra compra:** na janela do histórico de preço (Compras › buscar › tocar no produto), a seção "Mesmo produto em outra compra" junta uma compra lançada à mão (sem nota) ou o mesmo produto com outro nome ou outra loja. Depois de juntado, o preço entra no histórico, no gráfico e nos números (marcado "à mão" quando não tem nota). "Separar" desfaz.
