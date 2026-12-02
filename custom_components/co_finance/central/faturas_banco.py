@@ -72,10 +72,48 @@ def gasto_do_mes(f: dict[str, Any]) -> dict[str, Any]:
     from .faturas import e_pagamento
     pagos = -sum(l["valor"] for l in f["linhas"] if e_pagamento(l))
     out = {"gasto_mes": round(f["total"] - ant + pagos, 2)}
+    if (sobra := round(ant - pagos, 2)) >= 1.0:  # centavos de arredondamento do banco não contam
+        # a fatura anterior não foi paga inteira: o que ficou voltou neste boleto (com encargos). O valor que conta é o
+        # boleto (o que vai sair do bolso, impresso na fatura); a explicação vem em explicar_sobra
+        out = {"gasto_mes": round(f["total"], 2), "sobra_anterior": sobra}
     if (adiantado := round(pagos - max(ant, 0.0), 2)) > 0.004:
         out["antecipado"] = adiantado
     if ant < -0.004:
         out["credito_anterior"] = round(-ant, 2)
+    return out
+
+
+def explicar_sobra(db: dict[str, Any], f: dict[str, Any]) -> dict[str, Any] | None:
+    """Por que o boleto veio maior: a fatura anterior não foi paga inteira. Só com números da fatura (e da anterior
+    guardada): saldo anterior, pagamentos listados um a um, encargos, total. Devolve None quando não sobrou nada.
+    Ex. (Latam dez/2026): anterior 18.417,11 (venceu 09/11), pago 17.698,51 em 10/11 (1 dia depois) → ficaram 718,60;
+    encargos 454,85; compras 22.272,45; total 23.445,90."""
+    from datetime import date
+    from .faturas import e_pagamento
+    if f.get("anterior") is None:
+        return None
+    ant = float(f["anterior"] or 0)
+    pags = sorted(({"data": l.get("data"), "valor": round(-l["valor"], 2)} for l in f["linhas"] if e_pagamento(l)),
+                  key=lambda x: str(x["data"] or ""))
+    pago = round(sum(x["valor"] for x in pags), 2)
+    sobra = round(ant - pago, 2)
+    if sobra < 1.0:  # centavos de arredondamento do banco não contam
+        return None
+    enc = [{"descricao": l.get("descricao") or "Encargos", "valor": round(l["valor"], 2)} for l in f["linhas"] if l.get("tipo") == "juros"]
+    enc_tot = round(sum(x["valor"] for x in enc), 2)
+    prev = max((x for x in (db.get("faturas_banco") or {}).values() if x.get("cartao") == f.get("cartao") and x.get("vence", "") < f.get("vence", "")),
+               key=lambda x: x["vence"], default=None)
+    out: dict[str, Any] = {"anterior": round(ant, 2), "pagos": pags, "pago": pago, "sobra": sobra, "encargos": enc,
+                           "encargos_total": enc_tot, "compras": round(f["total"] - sobra - enc_tot, 2), "total": round(f["total"], 2)}
+    if prev and abs(float(prev.get("total") or 0) - ant) < 0.01:  # a fatura anterior guardada é a mesma do saldo anterior
+        out["anterior_vence"] = prev["vence"]
+        out["anterior_id"] = prev.get("id") or f"{prev.get('cartao')}:{prev['vence']}"
+        ult = next((x for x in reversed(pags) if x.get("data")), None)
+        if ult:
+            try:
+                out["atraso_dias"] = max(0, (date.fromisoformat(ult["data"][:10]) - date.fromisoformat(prev["vence"][:10])).days)
+            except ValueError:
+                pass
     return out
 
 

@@ -8,7 +8,7 @@ import sys
 
 from .base import Falha
 from .categorias import arvore, bem, completar_categorias, ligar_bens, recategorizar, regra, regras
-from .cartoes import cartao, final_cartao, financeiro, lembretes, pagar
+from .cartoes import cartao, final_cartao, financeiro, lembretes, pagar, parcial_ok
 from .pessoas import pessoa
 from .contas_casa import conta_casa, conta_mes
 from .registro import pedaco, registrar
@@ -38,7 +38,7 @@ ACOES = {"completar_codigos": completar_codigos, "completar_bandeiras": completa
          "produtos": produtos, "fraldas": fraldas, "produto": produto, "vincular": vincular, "desvincular": desvincular, "visao": visao, "painel": painel, "itens": itens,
          "regras": regras, "regra": regra, "arvore": arvore,
          "financeiro": financeiro, "pagar": pagar, "lembretes": lembretes, "cartao": cartao, "final_cartao": final_cartao, "pessoa": pessoa, "conta_casa": conta_casa, "conta_mes": conta_mes,
-         "applepay": applepay, "applepay_decidir": applepay_decidir, "cartao_aviso": cartao_aviso, "agua": agua, "agua_ler": agua_ler, "agua_apagar": agua_apagar, "luz": luz, "luz_ler": luz_ler, "luz_apagar": luz_apagar, "mudanca": mudanca,
+         "applepay": applepay, "applepay_decidir": applepay_decidir, "cartao_aviso": cartao_aviso, "agua": agua, "agua_ler": agua_ler, "agua_apagar": agua_apagar, "luz": luz, "luz_ler": luz_ler, "luz_apagar": luz_apagar, "mudanca": mudanca, "parcial_ok": parcial_ok,
          "fatura_ler": fatura_ler, "faturas_banco": faturas_banco, "fatura_apagar": fatura_apagar, "faturas_apagar_cartao": faturas_apagar_cartao, "antecipacao": antecipacao, "marco": marco,
          "financiamento": financiamento, "financiamento_ler": financiamento_ler, "financiamento_simular": financiamento_simular,
          "financiamento_pago": financiamento_pago, "financiamento_ajustar": financiamento_ajustar, "financiamento_apagar": financiamento_apagar,

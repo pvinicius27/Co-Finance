@@ -2,6 +2,14 @@
 
 Cada versão sai como **Release** no GitHub. O HACS mostra o número da versão (1.0.0, 1.0.1…) e deixa escolher qual instalar: veja [Atualizar ou voltar de versão](README.md#atualizar-ou-voltar-de-versão).
 
+## 1.0.13
+- Fatura que veio maior porque a anterior não foi paga inteira: o cartão mostra o **valor do boleto** e o **Extrato do ciclo**
+  explica a conta (fatura anterior, quanto foi pago e quando, o que ficou, encargos, compras) com os números impressos.
+- **✓ Paguei** com duas opções: **Paguei o total** ou **Paguei parcial** (quanto foi pago). Fatura paga parcial mostra o que
+  falta, e o gasto do mês passa a ser o que foi pago (o resto conta na fatura seguinte, sem contar duas vezes).
+- **Sino › Fatura paga em parte?**: quando a fatura foi marcada como paga inteira, mas a seguinte mostra que o banco
+  recebeu menos. Botões **Corrigir para paga parcial** ou **Está certo**; nada muda sozinho. Diferença de centavos não avisa.
+
 ## 1.0.12
 
 - **Leitores de fatura mais robustos:** os rótulos dos bancos (vencimento, total, total anterior, cartão, parcela, saldo anterior, cotação do dólar…) são reconhecidos com letra maiúscula ou minúscula em todos os leitores (Itaú/Latam, Santander, Banco do Brasil, Bradesco, Bradescard, BRB e Inter). Uma mudança na escrita do banco não quebra mais a leitura da fatura.

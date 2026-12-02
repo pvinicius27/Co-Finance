@@ -1035,6 +1035,9 @@ function instalarFinancas(Classe) {
       <div class="fconf-v" id="fconf-v">${this._brl(x.faixas ? (ag.d <= x.faixas.ate ? x.faixas.valor : x.faixas.depois) : x.total)}</div>
       ${x.faixas ? `<div class="fs">Pagando até ${this._dataCurta(x.faixas.ate + "T12:00")}: <b>${this._brl(x.faixas.valor)}</b> · depois: <b>${this._brl(x.faixas.depois)}</b>. O valor segue a data do pagamento.</div>` : ""}
       ${this._aviso ? `<div class="aviso" role="status">${this._e(this._aviso)}</div>` : ""}
+      ${x.tipo === "fatura" ? `<div class="fpp" role="group" aria-label="Quanto foi pago"><button class="${this._fConfParcial ? "" : "on"}" data-a="f-conf-tot" aria-pressed="${!this._fConfParcial}">Paguei o total</button><button class="${this._fConfParcial ? "on" : ""}" data-a="f-conf-parc" aria-pressed="${!!this._fConfParcial}">Paguei parcial</button></div>
+        ${this._fConfParcial ? `<label class="form fpp-v">Quanto foi pago<input id="fconf-valor" inputmode="decimal" placeholder="Ex.: 17.698,51" value="${this._e(this._fConfValor || "")}"></label>
+        <div class="fpp-av">O que faltar vai para a próxima fatura, com juros do rotativo (e multa, se for depois do vencimento).</div>` : ""}` : ""}
       <div class="duas form" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr)"><label>Pago em<input type="date" id="fconf-data" max="${ag.d}" value="${ag.d}"></label><label>Às<input type="time" id="fconf-hora" value="${ag.h}"></label></div>
       <div class="fs">Já vem com agora. Pagou antes? Troque a data (e a hora, se quiser).</div>
       <div class="fpe"><button class="btn prim" data-a="f-conf-ok" data-k="${this._e(x.id)}">✓ Confirmar pagamento</button><button class="btn" data-a="fechar">Cancelar</button></div>
@@ -1332,9 +1335,9 @@ function instalarFinancas(Classe) {
     </dialog>`;
   };
 
-  P._finPagar = async function (id, desfazer, em) {
+  P._finPagar = async function (id, desfazer, em, parcial) {
     try {
-      const r = await this._api({ acao: "pagar", id, desfazer: !!desfazer, ...(em ? { em } : {}) });
+      const r = await this._api({ acao: "pagar", id, desfazer: !!desfazer, ...(em ? { em } : {}), ...(parcial != null ? { parcial } : {}) });
       this._aviso = r.mensagem;
       this._fFin = await this._api({ acao: "financeiro" });
       this._fLinhasDe = null;
@@ -2289,12 +2292,19 @@ function instalarFinancas(Classe) {
       const ids = new Set(this._compras().filter((c) => (c.pago_com || []).some((pg) => this._finPagGrupo(pg) === k)).map((c) => c.id));
       return this._finAbrirLista(k, (l) => ids.has(l.c.id));
     }
-    if (a === "f-pagar") { this._fPgEd = null; this._fConf = k; this._aviso = null; return this._render(); }
+    if (a === "f-pagar") { this._fPgEd = null; this._fConf = k; this._fConfParcial = false; this._fConfValor = ""; this._aviso = null; return this._render(); }
+    if (a === "f-conf-tot" || a === "f-conf-parc") { this._fConfValor = el.closest("dialog")?.querySelector("#fconf-valor")?.value || this._fConfValor; this._fConfParcial = a === "f-conf-parc"; this._aviso = null; return this._render(); }
     if (a === "f-conf-ok") {
       const dl = el.closest("dialog"), d = dl?.querySelector("#fconf-data")?.value || "", h = dl?.querySelector("#fconf-hora")?.value || "";
       if (!d) { this._aviso = "Escolha a data do pagamento."; return this._render(); }
-      this._fConf = null;
-      return this._finPagar(k, false, h ? `${d}T${h}` : d);
+      let parcial;
+      if (this._fConfParcial) {
+        const s = String(dl?.querySelector("#fconf-valor")?.value || "").trim();
+        parcial = Number(s.includes(",") ? s.replace(/\./g, "").replace(",", ".") : s);
+        if (!(parcial > 0)) { this._fConfValor = s; this._aviso = "Digite quanto foi pago."; return this._render(); }
+      }
+      this._fConf = null; this._fConfParcial = false;
+      return this._finPagar(k, false, h ? `${d}T${h}` : d, parcial);
     }
     if (a === "f-despagar") { this._fPgEd = null; return this._finPagar(k, true); }
     if (a === "f-pg-ed") { this._fPgEd = this._fPgEd === k ? null : k; if (el.closest(".fhist")) this._fHistAberto = true; else if (el.closest(".flarg")) this._fLargAberta = true; return this._render(); }
@@ -2610,6 +2620,9 @@ function instalarFinancas(Classe) {
     .fpk{background:var(--cg,var(--cf))}.fpk.preto{box-shadow:inset 0 1px 0 rgba(255,255,255,.16),0 -2px 6px rgba(0,0,0,.18)}.fmini{background:var(--cg,var(--cf))}
     .fmini{box-shadow:inset 0 0 0 1px rgba(127,127,127,.35)}
     .fcface.preto{box-shadow:inset 0 0 0 1px rgba(255,255,255,.1),0 8px 20px rgba(0,0,0,.3)}
+    .fpp{display:flex;gap:8px;margin:2px 0 10px}.fpp button{flex:1;font:inherit;font-weight:700;padding:9px;border-radius:10px;border:1.5px solid var(--c-linha);background:none;color:var(--c-txt);cursor:pointer}
+    .fpp button.on{border-color:var(--c-acc);color:var(--c-acc);background:color-mix(in srgb,var(--c-acc) 10%,transparent)}
+    .fpp-v{display:grid;gap:4px;margin-bottom:6px}.fpp-v input{height:40px;border-radius:10px;border:1px solid var(--c-linha);padding:0 12px;font:inherit;font-weight:700;font-size:16px;background:var(--c-fundo);color:var(--c-txt)}.fpp-av{font-size:13px;padding:8px 10px;border-radius:10px;background:color-mix(in srgb,orange 12%,transparent);margin-bottom:10px}
     dialog.fconf{max-width:420px}.fconf-v{font-size:26px;font-weight:700;margin:4px 0 8px}
     .fpg-ed input[type=time]{font:inherit;font-size:13px;padding:4px 6px}
     .fcorr{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:10px 12px;border-radius:12px;border:1px dashed var(--c-acc);background:color-mix(in srgb,var(--c-acc) 8%,transparent);font-size:13.5px}
@@ -5396,8 +5409,9 @@ class ComprasCard extends HTMLElement {
     const applepay = this._dados?.applepay || [];
     const mudancas = this._dados?.mudancas || [];
     const parados = this._dados?.pedidos_parados || [];  // pedido de loja online sem a confirmação do pagamento há dias
-    return { reemb, semForma, naoFecha, semCartao, vencendo, applepay, mudancas, parados,
-      total: reemb.length + semForma.length + naoFecha.length + semCartao.length + vencendo.length + applepay.length + mudancas.length + parados.length };
+    const emParte = this._fFin?.pagas_em_parte || [];  // fatura marcada paga inteira, mas o banco recebeu menos
+    return { reemb, semForma, naoFecha, semCartao, vencendo, applepay, mudancas, parados, emParte,
+      total: reemb.length + semForma.length + naoFecha.length + semCartao.length + vencendo.length + applepay.length + mudancas.length + parados.length + emParte.length };
   }
 
   // Observação da compra sem nota, quando diz algo além do item (e não é o texto automático do Apple Pay)
@@ -5415,6 +5429,11 @@ class ComprasCard extends HTMLElement {
       <div class="fh"><div><div class="ft">Avisos</div><div class="fs">${pd.total ? `${pd.total} ${pd.total === 1 ? "pendência" : "pendências"}` : "Nada pendente"}</div></div>
         <button class="ico" data-a="fechar" aria-label="Fechar">✕</button></div>
       ${this._aviso ? `<div class="aviso" role="status">${this._e(this._aviso)}</div>` : ""}
+      ${(pd.emParte || []).length ? `<section><div class="h"><h2>Fatura paga em parte?</h2><small>${pd.emParte.length}</small></div>
+        <div class="fs">Marcada como paga inteira, mas a fatura seguinte mostra que o banco recebeu menos. Nada muda sozinho.</div>
+        ${pd.emParte.map((x) => `<div class="apl"><div><b>${this._e(x.cartao)} · fatura de ${this._dataCurta(x.vence + "T12:00")}</b>
+          <div class="fs">Marcada como paga (${this._brl(x.total)}), mas a fatura seguinte mostra que o banco recebeu <b>${this._brl(x.pago)}</b>${x.pago_em ? ` em ${this._dataCurta(String(x.pago_em).slice(0, 10) + "T12:00")}` : ""}. Ficaram <b>${this._brl(x.sobra)}</b>, que voltaram na fatura de ${this._dataCurta(x.fatura_vence + "T12:00")}${x.encargos ? ` com ${this._brl(x.encargos)} de encargos` : ""}.</div></div>
+          <span><button class="btn prim" data-a="fp-corrigir" data-k="${this._e(x.id)}" data-v="${x.pago}" data-em="${this._e(String(x.pago_em || "").slice(0, 10))}">Corrigir para paga parcial</button><button class="btn" data-a="fp-ok" data-k="${this._e(x.id)}">Está certo</button></span></div>`).join("")}</section>` : ""}
       ${pd.mudancas.length ? `<section><div class="h"><h2>Mudanças para conferir</h2><small>${pd.mudancas.length}</small></div>
         <div class="fs">Ajustes feitos nas compras fora da tela. Toque na loja para abrir a compra. ✓ Confirmar tira daqui; Desfazer volta a compra como estava.</div>
         ${pd.mudancas.map((x) => `<div class="apl"><div><button class="lnk" data-a="abrir" data-id="${this._e(x.compra)}"><b>${this._e(x.loja)}</b></button>
@@ -6619,6 +6638,12 @@ class ComprasCard extends HTMLElement {
       this._acao({ acao: "applepay_decidir", id: k, decisao: a === "ap-lancar" ? "lancar" : "cupom", item });
     }
     else if (a === "pd-decidir") { this._acao({ acao: "pedido_decidir", id: el.getAttribute("data-k"), decisao: el.getAttribute("data-d") }); }
+    else if (a === "fp-corrigir" || a === "fp-ok") {
+      const id = el.getAttribute("data-k"), em = el.getAttribute("data-em");
+      (a === "fp-ok" ? this._api({ acao: "parcial_ok", id }) : this._api({ acao: "pagar", id, parcial: Number(el.getAttribute("data-v")), ...(em ? { em } : {}) }))
+        .then(async (r) => { this._aviso = r.mensagem; this._fFin = await this._api({ acao: "financeiro" }); this._render(); })
+        .catch((e) => { this._aviso = "⚠ " + (e.message || e); this._render(); });
+    }
     else if (a === "mu-ok" || a === "mu-desfazer") { this._acao({ acao: "mudanca", id: el.getAttribute("data-k"), decisao: a === "mu-ok" ? "ok" : "desfazer" }); }
     else if (a === "recarregar") { this._aviso = null; this._fPartesDe = null; this._carregar(); }
     else if (a === "abrir") { this._qr = null; this._chaveCopiada = false; this._abrir(el.getAttribute("data-id")); }
@@ -9055,7 +9080,7 @@ registrarCartoes({ layouts: { nubankv: (p) => p.pecas(FICHAS_NUBANKV[p.k.modelo]
 const BaseNova = ComprasCard;  // mesmo arquivo
 // CARTOES: incluído acima (codigo/cartoes/)
 
-const V3_VERSION = "1.0.12";  // a versão da integração (rodapé)
+const V3_VERSION = "1.0.13";  // a versão da integração (rodapé)
 const V3_MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
 const V3_SEMANA = ["S", "T", "Q", "Q", "S", "S", "D"];  // começa na segunda
 const V3_ESCURO = "compras-v3:escuro";
@@ -12849,6 +12874,7 @@ class CoFinanceCard extends BaseV3 {
     const selo = (x) => {
       if (!x) return "";
       if (x.gasto) return `<em class="c2-sl mut">gasto do mês</em>`;
+      if (x.pago?.parcial) return `<em class="c2-sl av">paga parcial · faltam ${b(x.falta)}</em>`;
       if (x.pago) return `<em class="c2-sl ok">✓ paga</em>`;
       if (x.vence < hoje) return `<em class="c2-sl des">vencida</em>`;
       if (x.fecha && x.fecha < hoje) return `<em class="c2-sl av">fechada · a pagar</em>`;
@@ -12886,18 +12912,24 @@ class CoFinanceCard extends BaseV3 {
       <button class="c2-abrir" data-a="${x.acao || "v2-cart"}" data-k="${this._e(k.id)}">Ver compras ›</button></div>`;
     const ant = x.antecipado || (x.antecipacoes_banco || x.antecipacoes || []).reduce((s, a) => s + (a.valor || 0), 0), falta = x.pago ? 0 : x.a_pagar ?? Math.max(0, x.total - ant);
     const fechada = x.fecha && x.fecha < hoje;
-    const [sc, st] = x.pago ? ["ok", x.banco ? "Paga · bate com o banco" : "Paga"] : x.vence < hoje ? ["des", "Vencida"] : fechada ? ["av", "Fechada · a pagar"] : ["mut", "Aberta"];
+    const [sc, st] = x.pago?.parcial ? ["av", `Paga parcial · faltam ${b(x.falta)}`] : x.pago ? ["ok", x.banco ? "Paga · bate com o banco" : "Paga"] : x.vence < hoje ? ["des", "Vencida"] : fechada ? ["av", "Fechada · a pagar"] : ["mut", "Aberta"];
     const anterior = (F.faturas || []).filter((y) => y.cartao === x.cartao && y.vence < x.vence).sort((a, c) => a.vence.localeCompare(c.vence)).pop();
     const iniC = anterior?.fecha ? this._c2Mais(anterior.fecha, 1) : null;
     // de onde vem o valor: a fatura do banco já traz a divisão (por_mes); a calculada, pelas compras lançadas
     let compras = 0, parc = 0, estornos = 0, tarifas = 0;
     if (x.por_mes) { for (const [kk, v] of Object.entries(x.por_mes)) { if (/^\d{4}-\d{2}$/.test(kk)) compras += v; else if (kk === "parc") parc += v; else if (kk === "estornos") estornos += v; else if (kk === "tarifas") tarifas += v; } }
     else for (const i of x.itens || []) { const v = i.valor || 0; if (v < 0) estornos += v; else if ((i.parcela || 1) > 1) parc += v; else compras += v; }
-    const dl = [];
-    if (anterior) dl.push([`Fatura anterior <span class="c2-okt">${anterior.pago ? `paga${anterior.pago?.em ? ` em ${dm(String(anterior.pago.em).slice(0, 10))}` : ""} ✓` : "a pagar"}</span>`, b(anterior.total)]);
+    const dl = [], ex = x.explica;
+    if (anterior && !ex) dl.push([`Fatura anterior <span class="c2-okt">${anterior.pago ? `paga${anterior.pago?.em ? ` em ${dm(String(anterior.pago.em).slice(0, 10))}` : ""} ✓` : "a pagar"}</span>`, b(anterior.total)]);
+    if (ex) { // a anterior não foi paga inteira: o que ficou voltou neste boleto (números impressos nas faturas)
+      const ult = ex.pagos[ex.pagos.length - 1];
+      dl.push([`Fatura anterior${ex.anterior_vence ? ` <span class="c2-d">(venceu ${dm(ex.anterior_vence)})</span>` : ""}`, b(ex.anterior)]);
+      dl.push([`Pago${ult?.data ? ` em ${dm(ult.data)}` : ""}${ex.atraso_dias ? ` <span class="c2-d">(${ex.atraso_dias} ${ex.atraso_dias === 1 ? "dia" : "dias"} depois)</span>` : ""}${ex.pagos.length > 1 ? ` <span class="c2-d">(${ex.pagos.length} pagamentos)</span>` : ""}`, `− ${b(ex.pago)}`]);
+      dl.push([`<b class="c2-sobra">Ficou sem pagar</b>`, `<b class="c2-sobra">${b(ex.sobra)}</b>`]);
+    }
     dl.push([x.pago || fechada ? "Compras do ciclo" : "Compras até agora", b(compras)]);
     if (parc > 0.004) dl.push(["Parcelas de compras antigas", b(parc)]);
-    if (tarifas > 0.004) dl.push(["Tarifas e encargos", b(tarifas)]);
+    if (tarifas > 0.004) dl.push([ex?.encargos_total ? "Encargos (atraso e juros)" : "Tarifas e encargos", b(tarifas)]);
     if (estornos < -0.004) dl.push(["Estornos", `− ${b(-estornos)}`]);
     if (ant > 0.004) dl.push(["Antecipado", `− ${b(ant)}`]);
     const totRot = x.pago ? "Fatura (paga)" : fechada ? "Fatura a pagar" : "Falta pagar até agora";
@@ -12909,6 +12941,8 @@ class CoFinanceCard extends BaseV3 {
     return `<div class="c2-det"><span class="c2-eb">Extrato do ciclo</span><div class="c2-dt"><b>${nome}</b><span class="c2-selo ${sc}">${st}</span></div>
       <span class="c2-d">${iniC && x.fecha ? `Ciclo ${dm(iniC)} a ${dm(x.fecha)} · ` : x.fecha ? `fecha ${dm(x.fecha)} · ` : ""}vence ${dm(x.vence)}</span>${ciclo}
       <dl class="c2-dl">${dl.map(([a, v]) => `<div><dt>${a}</dt><dd>${v}</dd></div>`).join("")}<div class="forte tot"><dt>${totRot}</dt><dd>${b(x.pago ? x.total : falta)}</dd></div></dl>
+      ${ex ? `<div class="c2-porque"><b>Por que o boleto veio maior</b><span>Da fatura anterior (${b(ex.anterior)}${ex.anterior_vence ? `, venceu ${dm(ex.anterior_vence)}` : ""}) foram pagos ${b(ex.pago)}${ex.pagos.length === 1 && ex.pagos[0].data ? ` em ${dm(ex.pagos[0].data)}` : ""}${ex.atraso_dias ? `, ${ex.atraso_dias} ${ex.atraso_dias === 1 ? "dia" : "dias"} depois do vencimento` : ""}. Ficaram <b>${b(ex.sobra)}</b>, que voltaram neste boleto${ex.encargos_total ? ` com <b>${b(ex.encargos_total)}</b> de encargos` : ""}.
+        Conta: ${b(ex.sobra)}${ex.encargos_total ? ` + ${b(ex.encargos_total)}` : ""} + ${b(ex.compras)} (lançamentos do mês) = <b>${b(ex.total)}</b>.</span></div>` : ""}
       <button class="c2-abrir" data-a="f-conta" data-k="${this._e(x.id)}">Abrir fatura ›</button></div>`;
   }
 
@@ -13493,6 +13527,8 @@ class CoFinanceCard extends BaseV3 {
     .c2-pj>span{display:grid;gap:1px;min-width:0}.c2-pj b{font-weight:600;font-size:13.5px}.c2-pj .v3-bt{flex:none}
     .c2-pjc{display:grid;gap:8px}.c2-pjq{width:100%;box-sizing:border-box;padding:8px 12px;border-radius:10px;border:1px solid var(--v3-borda);background:var(--v3-card);color:var(--v3-fg);font:inherit}
     .c2-pjl{display:grid;gap:6px;max-height:300px;overflow:auto}.c2-amao{background:var(--v3-mut);color:var(--v3-mut-fg)}
+    .c2-sobra{color:oklch(52% .15 55)}.c2-porque{margin-top:10px;padding:10px 12px;border-radius:10px;background:oklch(96% .03 75);color:oklch(40% .09 60);font-size:13px;line-height:1.45;display:grid;gap:4px}
+    .c2-porque b{color:oklch(38% .12 55)}
     .c2-px .v3-hd h2 small{font-weight:500;margin-left:6px}.c2-pxg{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:8px 28px}
     .c2-pxc{min-width:0}.c2-pxh{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:2px}
     .c2-pxl{width:100%;display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:4px 10px;align-items:center;padding:8px 4px;border:0;border-bottom:1px solid var(--v3-borda);background:none;color:inherit;font:inherit;text-align:left;cursor:pointer;border-radius:6px}

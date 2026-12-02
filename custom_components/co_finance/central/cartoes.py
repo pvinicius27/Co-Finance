@@ -149,8 +149,10 @@ def faturas(db: dict[str, Any]) -> list[dict[str, Any]]:
             f["saldo_credor"] = round(-fb["total"], 2)
         f["banco"] = {"linhas": len(fb["linhas"]), "lida_em": fb.get("lida_em")}
         f["fecha"] = fb.get("fecha") or f["fecha"]  # o fechamento que o banco diz, não o do cadastro
-        from .faturas_banco import gasto_do_mes  # gasto do mês (custo real): com antecipação o boleto fica menor
+        from .faturas_banco import explicar_sobra, gasto_do_mes  # gasto do mês (custo real): com antecipação o boleto fica menor
         f.update(gasto_do_mes(fb))
+        if exp := explicar_sobra(db, fb):  # a anterior não foi paga inteira: por que o boleto veio maior
+            f["explica"] = exp
         # de onde vem o valor, pelas linhas do banco: compras de cada mês (à vista ou 1ª parcela), parcelas de compras
         # antigas, tarifas/encargos e estornos (o que o banco cobrou de verdade, não a conta pelas compras lançadas)
         from .faturas import e_pagamento
@@ -216,6 +218,10 @@ def faturas(db: dict[str, Any]) -> list[dict[str, Any]]:
         f["quem"] = k.get("dono")
         f["itens"].sort(key=lambda x: x["data"])
         f["pago"] = _pago(db, f["id"], f["vence"])
+        if f["pago"] and f["pago"].get("parcial"):
+            f["pago_parcial"] = f["pago"]["valor"]
+            f["falta"] = round(f["total"] - f["pago"]["valor"], 2)
+            f["gasto_mes"] = f["pago"]["valor"]  # o que saiu do bolso neste mês; o resto vem (e conta) na próxima fatura
         out.append(f)
     return out
 
@@ -290,7 +296,43 @@ def financeiro(_: dict[str, Any]) -> dict[str, Any]:
     return {"ok": True, "status": "financeiro", "marco": db.get("marco"), "pago_ate": db.get("pago_ate"), "hoje": date.today().isoformat(),
             "cartoes": [{**k, "usam_hoje": usam_hoje(k)} for k in db.get("cartoes") or []], "faturas": faturas(db), "contas": contas(db), "sem_cartao": sem,
             "faturas_lidas": len(db.get("faturas_banco") or {}), "pagos_na_hora": list(PAGOS_NA_HORA), "contas_casa": db.get("contas_casa") or {}, "painel_energia": painel_energia(), "na_hora": na_hora, "debito_sem_cartao": deb_sem,
-            "antecipacoes_nao_vieram": [a for a in db.get("antecipacoes") or [] if a.get("status") == "nao_veio"]}
+            "antecipacoes_nao_vieram": [a for a in db.get("antecipacoes") or [] if a.get("status") == "nao_veio"],
+            "pagas_em_parte": pagas_em_parte(db)}
+
+
+def pagas_em_parte(db: dict[str, Any]) -> list[dict[str, Any]]:
+    """Sino: fatura marcada como paga inteira, mas a fatura seguinte (lida do banco) mostra que foi paga só uma parte. Calculado
+    na hora (nada é gravado): some quando a pessoa corrige para "paga parcial" ou diz "Está certo"."""
+    from .faturas_banco import explicar_sobra
+    ok = set(db.get("parcial_ok") or [])
+    out = []
+    for fb in (db.get("faturas_banco") or {}).values():
+        ex = explicar_sobra(db, fb)
+        if not ex or not ex.get("anterior_id") or ex["anterior_id"] in ok:
+            continue
+        pg = _pago(db, ex["anterior_id"], ex["anterior_vence"])
+        if not pg or pg.get("parcial"):
+            continue
+        k = _cartao(db, fb["cartao"]) or {}
+        ult = next((x for x in reversed(ex["pagos"]) if x.get("data")), None)
+        out.append({"id": ex["anterior_id"], "cartao": rotulo_cartao(k, db.get("cartoes") or []), "vence": ex["anterior_vence"],
+                    "total": ex["anterior"], "pago": ex["pago"], "pago_em": (ult or {}).get("data"), "sobra": ex["sobra"],
+                    "encargos": ex["encargos_total"], "fatura": fb.get("id"), "fatura_vence": fb.get("vence")})
+    return sorted(out, key=lambda x: x["vence"])
+
+
+def parcial_ok(p: dict[str, Any]) -> dict[str, Any]:
+    """Sino › fatura paga em parte: "Está certo" (não pergunta mais sobre essa fatura). {id}"""
+    fid = str(p.get("id") or "")
+    if not re.fullmatch(r"[a-z0-9]+:\d{4}-\d{2}(-\d{2})?", fid):
+        raise Falha("Item inválido.")
+    with file_lock():
+        db = load_db()
+        lst = db.setdefault("parcial_ok", [])
+        if fid not in lst:
+            lst.append(fid)
+        save_db(db)
+    return {"ok": True, "status": "parcial_ok", "mensagem": "Combinado: não pergunto mais sobre essa fatura."}
 
 
 def _saldo_vale(c: dict[str, Any], pg: dict[str, Any]) -> str:
@@ -306,7 +348,8 @@ def _saldo_vale(c: dict[str, Any], pg: dict[str, Any]) -> str:
 
 
 def pagar(p: dict[str, Any]) -> dict[str, Any]:
-    """✓ Paguei (ou desfazer) de uma fatura/conta: {id, desfazer?}. O id é "br:2026-11-08" ou "luz:2026-09"."""
+    """✓ Paguei (ou desfazer) de uma fatura/conta: {id, desfazer?, parcial?}. O id é "br:2026-11-08" ou "luz:2026-09".
+    parcial = valor pago quando foi só uma parte da fatura: o que falta vai para a próxima fatura (com juros do rotativo)."""
     fid = str(p.get("id") or "")
     if not re.fullmatch(r"[a-z0-9]+:\d{4}-\d{2}(-\d{2})?", fid):
         raise Falha("Item inválido.")
@@ -332,9 +375,20 @@ def pagar(p: dict[str, Any]) -> dict[str, Any]:
         else:
             quando_iso = em_iso or now_iso()
             valor = valor_pela_data(x, quando_iso[:10])  # internet: R$ 99,90 até o vencimento, R$ 119,90 depois
-            db["pagos"][fid] = {"em": quando_iso, "via": str(p.get("via") or "você")[:20], "valor": valor}
+            reg = {"em": quando_iso, "via": str(p.get("via") or "você")[:20], "valor": valor}
+            if p.get("parcial") is not None:
+                try:
+                    v = round(float(str(p["parcial"]).replace(".", "").replace(",", ".") if isinstance(p["parcial"], str) else p["parcial"]), 2)
+                except (TypeError, ValueError):
+                    raise Falha("Valor pago inválido.") from None
+                if not 0 < v < x["total"] - 0.004:
+                    raise Falha(f"O valor pago tem de ser maior que zero e menor que {fmt_brl(x['total'])}.")
+                reg.update({"valor": v, "parcial": True, "total": round(x["total"], 2)})
+                valor = v
+            db["pagos"][fid] = reg
             quando = f" em {date.fromisoformat(m_em.group(1)):%d/%m/%Y}" + (f" às {m_em.group(2)}:{m_em.group(3)}" if m_em.group(2) else "") if em else ""
-            msg = f"✓ {x['nome']} paga: {fmt_brl(valor)}{quando}."
+            msg = (f"✓ {x['nome']} paga parcial: {fmt_brl(valor)}{quando}. Faltam {fmt_brl(x['total'] - valor)}, que vão para a próxima fatura."
+                   if reg.get("parcial") else f"✓ {x['nome']} paga: {fmt_brl(valor)}{quando}.")
         save_db(db)
     return {"ok": True, "status": "pago", "id": fid, "mensagem": msg}
 
