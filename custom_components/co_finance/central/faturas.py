@@ -85,9 +85,16 @@ def _primeira_data(linhas, pag: int = 1) -> str | None:
     return None
 
 
+def _comeca(t: str, rotulo: str) -> bool:
+    """A linha começa com o rótulo do banco, sem diferenciar maiúscula ("Total da Fatura" × "TOTAL DA FATURA")."""
+    return t.casefold().startswith(rotulo.casefold())
+
+
 def _achar(linhas, rx: str, g: int = 1) -> str | None:
+    """O primeiro rótulo do banco que casa. Sem diferenciar maiúscula: o banco muda a escrita de um mês para o outro
+    ("Encargos (financiamento…" × "(Financiamento…", na Latam de dez/2026)."""
     for _p, _x, _y, t in linhas:
-        m = re.search(rx, t)
+        m = re.search(rx, t, re.I)
         if m:
             return m[g]
     return None
@@ -103,12 +110,12 @@ def _ler_santander(L) -> dict[str, Any]:
     out, subtot, final, dentro, ult = [], {}, "", False, None
     for _p, _x, _y, t in L:
         t = t.strip()
-        if t.startswith("Detalhamento da Fatura"):
+        if _comeca(t, "Detalhamento da Fatura"):
             dentro = True
             continue
         if not dentro:
             continue
-        if t.startswith("Resumo da Fatura"):
+        if _comeca(t, "Resumo da Fatura"):
             dentro = False
             continue
         m = re.search(r"- \d{4} XXXX XXXX (\d{4})$", t)
@@ -123,7 +130,7 @@ def _ler_santander(L) -> dict[str, Any]:
         if m and ult:
             out.append(_linha(ult["data"], "IOF DESPESA NO EXTERIOR", _valor(m[1]), final, tipo="iof"))
             continue
-        m = re.fullmatch(r"COTA[ÇC][ÃA]O DOLAR R\$\s*([\d,]+)", t)
+        m = re.fullmatch(r"COTA[ÇC][ÃA]O DOLAR R\$\s*([\d,]+)", t, re.I)
         if m and ult:
             ult["cotacao"] = _valor(m[1])
             continue
@@ -152,21 +159,21 @@ def _ler_bb(L) -> dict[str, Any]:
     out, final, dentro = [], "", False
     for _p, _x, _y, t in L:
         t = t.strip()
-        if t.startswith("Lançamentos nesta fatura"):
+        if _comeca(t, "Lançamentos nesta fatura"):
             dentro = True
             continue
         if not dentro:
             continue
-        if t.startswith("Total da Fatura"):
+        if _comeca(t, "Total da Fatura"):
             break
-        m = re.search(r"\(Cart[ãa]o (\d{4})\)$", t)
+        m = re.search(r"\(Cart[ãa]o (\d{4})\)$", t, re.I)
         if m:
             final = m[1]
             continue
         m = re.fullmatch(rf"(\d{{2}})/(\d{{2}})\s+(.+?)(?:\s+([A-Z]{{2}}))?\s+R\$\s*({_VALOR})", t)
         if m:
             desc, parc = m[3], None
-            mp = re.search(r"\s+PARC\s+(\d{2}/\d{2})(?:\s+.*)?$", desc)
+            mp = re.search(r"\s+PARC\s+(\d{2}/\d{2})(?:\s+.*)?$", desc, re.I)
             if mp:
                 parc, desc = mp[1], desc[:mp.start()] + " PARC"
             usd = None
@@ -184,7 +191,7 @@ def _ler_bradesco(L) -> dict[str, Any]:
     vence = _primeira_data(L)
     total = _achar(L, rf"\(=\)\s*Total da fatura:\s*({_VALOR})")
     anterior = _achar(L, rf"^Saldo anterior\s+({_VALOR})")
-    cab = {(p, y): m[1] for p, _x, y, t in L if (m := re.search(r"Gastos referentes ao cart[ãa]o: Final (\d{4})", t))}
+    cab = {(p, y): m[1] for p, _x, y, t in L if (m := re.search(r"Gastos referentes ao cart[ãa]o: Final (\d{4})", t, re.I))}
     subtot = {}
     for p, _x, y, t in L:  # "Valor da fatura: R$ X" fica na mesma altura do cabeçalho do cartão
         m = re.fullmatch(rf"Valor da fatura: R\$\s*({_VALOR})", t.strip())
@@ -196,7 +203,7 @@ def _ler_bradesco(L) -> dict[str, Any]:
         if (p, y) in cab and "Gastos referentes" in t:
             final, dentro, dd, mm = cab[(p, y)], True, None, None
             continue
-        if t.startswith("Total da fatura (final"):
+        if _comeca(t, "Total da fatura (final"):
             break
         if not dentro:
             continue
@@ -213,7 +220,7 @@ def _ler_bradesco(L) -> dict[str, Any]:
             continue
         nums = m[3].split()
         desc = m[1]
-        if re.match(r"SALDO ANTERIOR", desc):
+        if re.match(r"SALDO ANTERIOR", desc, re.I):
             subtot_ant[final] = _valor(nums[-1])
             continue
         usd = _valor(nums[0]) if len(nums) >= 3 else None  # Valor (US$) · Cotação · Valor (R$)
@@ -242,16 +249,16 @@ def _ler_bradesco_oficial(L) -> dict[str, Any]:
 
     for p, _x, _y, t in L:
         t = t.strip()
-        m = re.search(r"Cart[ãa]o\s+\d{4} XXXX XXXX (\d{4})$", t.replace("\t", " "))  # "Número do Cartão" vem antes de "Lançamentos"
+        m = re.search(r"Cart[ãa]o\s+\d{4} XXXX XXXX (\d{4})$", t.replace("\t", " "), re.I)  # "Número do Cartão" vem antes de "Lançamentos"
         if m and p >= 2:
             final, pend, total_para = m[1], None, False
             continue
-        if p >= 2 and t.startswith("Lançamentos"):
+        if p >= 2 and _comeca(t, "Lançamentos"):
             dentro = True
             continue
         if not dentro:
             continue
-        if t.startswith("Total da fatura em real"):
+        if _comeca(t, "Total da fatura em real"):
             break
         if t.replace("\t", " ").startswith("Total para") and not re.match(r"(?i)Total para (as )?pr[óo]ximas", t.replace("\t", " ")):  # "Total para as próximas faturas" é o parcelado futuro, não o subtotal do cartão
             mv = re.search(val_rx, t)
@@ -436,7 +443,7 @@ def _depois(linhas, rx_rotulo: str, rx_valor: str, pag: int | None = None) -> st
             continue
         if achou and (m := re.fullmatch(rx_valor, t.strip())):
             return m[1]
-        if re.search(rx_rotulo, t):
+        if re.search(rx_rotulo, t, re.I):  # rótulo do banco sem diferenciar maiúscula
             achou = True
     return None
 
@@ -505,25 +512,25 @@ def _ler_brb(L) -> dict[str, Any]:
         return [(p, [t for _y, t in sorted(c, key=lambda c: -c[0]) if t]) for p, _x, c in grupos]
 
     em_pe = _brb_linhas_em_pe(L)
-    if any(re.search(r"O total da sua fatura.*Com vencimento", t) for _p, _y, _x, t in em_pe):
+    if any(re.search(r"O total da sua fatura.*Com vencimento", t, re.I) for _p, _y, _x, t in em_pe):
         return _ler_brb_em_pe(em_pe)
     vence = _primeira_data(L)
     total = _depois(L, r"O total da sua fatura", rf"R\$\s*({_VALOR})", 1)
     resumo = {}
     for _p, cel in linhas_deitadas(1):
         for i, c in enumerate(cel[:-1]):
-            if c in ("Pagamentos", "Compras Nacionais", "Compras Internacionais") and (m := re.fullmatch(rf"R\$\s*({_VALOR})", cel[i + 1])):
-                resumo.setdefault(c, _valor(m[1]))
+            if c.casefold() in ("pagamentos", "compras nacionais", "compras internacionais") and (m := re.fullmatch(rf"R\$\s*({_VALOR})", cel[i + 1])):
+                resumo.setdefault(c.casefold(), _valor(m[1]))
     anterior = None
     if total and len(resumo) == 3:
-        anterior = round(_valor(total) + resumo["Pagamentos"] - resumo["Compras Nacionais"] - resumo["Compras Internacionais"], 2)
+        anterior = round(_valor(total) + resumo["pagamentos"] - resumo["compras nacionais"] - resumo["compras internacionais"], 2)
     out, subtot, final = [], {}, ""
     for _p, cel in linhas_deitadas(2):
         txt = " ".join(cel)
         m = re.search(r"\d{4}\*\*\.\*{6}\.(\d{4})", txt)
         if m:
             final = m[1]
-            mt = re.search(rf"Total desse cart[ãa]o:\s*R\$\s*({_VALOR})", txt)
+            mt = re.search(rf"Total desse cart[ãa]o:\s*R\$\s*({_VALOR})", txt, re.I)
             if mt:
                 subtot[final] = _valor(mt[1])
             continue
@@ -532,7 +539,7 @@ def _ler_brb(L) -> dict[str, Any]:
         mv = re.fullmatch(rf"R\$\s*({_VALOR})\s*([+−-])", cel[-1])
         if not mv:
             continue
-        mp = re.search(r"Parc\.\s*(\d+)/(\d+)", txt)
+        mp = re.search(r"Parc\.\s*(\d+)/(\d+)", txt, re.I)
         nums = [c for c in cel[2:-1] if re.fullmatch(rf"-?{_VALOR}", c)]  # compra de fora: US$ e cotação
         dd, mm = cel[0].split("/")
         out.append(_linha(_dia(int(dd), int(mm), vence), cel[1], _valor(mv[1]) * (-1 if mv[2] in "−-" else 1), final,
@@ -558,7 +565,7 @@ def _ler_brb_em_pe(R) -> dict[str, Any]:
     Total desse cartão: R$ X". O total e o vencimento vêm na linha de baixo dos rótulos do topo."""
     vence = total = None
     for i, (_p, _y, _x, t) in enumerate(R):
-        if re.search(r"O total da sua fatura.*Com vencimento", t) and i + 1 < len(R):
+        if re.search(r"O total da sua fatura.*Com vencimento", t, re.I) and i + 1 < len(R):
             prox = R[i + 1][3]
             mt, md = re.search(rf"R\$\s*({_VALOR})", prox), re.search(r"\d{2}/\d{2}/\d{4}", prox)
             total, vence = (mt[1] if mt else None), (_iso(md[0]) if md else None)
@@ -566,7 +573,7 @@ def _ler_brb_em_pe(R) -> dict[str, Any]:
     resumo = {}
     for _p, _y, _x, t in R:
         for rot in ("Pagamentos", "Compras Nacionais", "Compras Internacionais"):
-            if (m := re.search(rf"(?:^|\s){rot}\s+R\$\s*({_VALOR})", t)):
+            if (m := re.search(rf"(?:^|\s){rot}\s+R\$\s*({_VALOR})", t, re.I)):
                 resumo.setdefault(rot, _valor(m[1]))
     anterior = None
     if total and len(resumo) == 3:
@@ -579,7 +586,7 @@ def _ler_brb_em_pe(R) -> dict[str, Any]:
         m = re.search(r"\d{4}[.*]+\*{4,}[.*]*\.(\d{4})", t)  # 0000**.******.1234 ou 0000.****.****.1234
         if m:
             final = m[1]
-            if (mt := re.search(rf"Total desse cart[ãa]o:\s*R\$\s*({_VALOR})", t)):
+            if (mt := re.search(rf"Total desse cart[ãa]o:\s*R\$\s*({_VALOR})", t, re.I)):
                 subtot[final] = _valor(mt[1])
             continue
         m = re.fullmatch(rf"(\d{{2}})/(\d{{2}}) (.+?) R\$\s*({_VALOR})\s*([+−-])", t)
@@ -661,7 +668,7 @@ def _ler_caixa(L) -> dict[str, Any]:
         if m:
             subtot[m[1]] = _valor(m[2]) * (-1 if m[3] == "C" else 1)
             continue
-        m = re.search(r"\(Cart[ãa]o (\d{4})\)$", t)
+        m = re.search(r"\(Cart[ãa]o (\d{4})\)$", t, re.I)
         if m:
             final = m[1]
             continue
@@ -669,7 +676,7 @@ def _ler_caixa(L) -> dict[str, Any]:
         if not m:
             continue
         v = _valor(m[4]) * (-1 if m[5] == "C" else 1)
-        if re.match(r"TOTAL DA FATURA ANTERIOR", m[3]):
+        if re.match(r"TOTAL DA FATURA ANTERIOR", m[3], re.I):
             anterior = v
             continue
         desc, parc = m[3], None
@@ -703,7 +710,7 @@ def _ler_nubank(L) -> dict[str, Any]:
         if not m or not vence or m[2] not in MESES:
             continue
         desc, parc = m[4], None
-        mp = re.search(r"\s*-?\s*Parcela (\d+)/(\d+)$", desc)
+        mp = re.search(r"\s*-?\s*Parcela (\d+)/(\d+)$", desc, re.I)
         if mp:
             parc, desc = f"{int(mp[1]):02d}/{int(mp[2]):02d}", desc[:mp.start()]
         v = _valor(m[6]) * (-1 if m[5] else 1)
@@ -730,7 +737,7 @@ def _ler_inter(L) -> dict[str, Any]:
     for (p, _y), cel in sorted(filas.items(), key=lambda k: (k[0][0], -k[0][1])):
         cel.sort()
         txt = " ".join(t for _x, t in cel)
-        m = re.match(rf"(Total )?CART[ÃA]O \d{{4}}\*{{4}}(\d{{4}})(?:\s+R\$\s*({_VALOR}))?$", txt)
+        m = re.match(rf"(Total )?CART[ÃA]O \d{{4}}\*{{4}}(\d{{4}})(?:\s+R\$\s*({_VALOR}))?$", txt, re.I)
         if m:
             if m[1] and m[3]:
                 subtot[m[2]] = _valor(m[3])
@@ -738,13 +745,13 @@ def _ler_inter(L) -> dict[str, Any]:
                 final = m[2]
             continue
         data = next((t for x, t in cel if x < 70), "")
-        md = re.fullmatch(r"(\d{2}) de ([a-zç]{3})\.? (\d{4})", data)
+        md = re.fullmatch(r"(\d{2}) de ([a-zç]{3})\.? (\d{4})", data, re.I)
         mv = re.fullmatch(rf"(\+\s*)?R\$\s*({_VALOR})", next((t for x, t in cel if x >= 370), ""))
         desc = " ".join(t for x, t in cel if 70 <= x < 290)
         if not md or not mv or not desc or _sem_acento(md[2]).upper() not in MESES:
             continue
         parc = None
-        mp = re.search(r"\s*\(Parcela (\d+) de (\d+)\)$", desc)
+        mp = re.search(r"\s*\(Parcela (\d+) de (\d+)\)$", desc, re.I)
         if mp:
             parc, desc = f"{int(mp[1]):02d}/{int(mp[2]):02d}", desc[:mp.start()]
         out.append(_linha(f"{md[3]}-{MESES[_sem_acento(md[2]).upper()]:02d}-{md[1]}", desc, _valor(mv[2]) * (-1 if mv[1] else 1), final, parcela=parc))
@@ -753,7 +760,7 @@ def _ler_inter(L) -> dict[str, Any]:
 
     def resumo(rotulo):  # o resumo da página 2: "Despesas do mês  R$ 5.445,13" (o valor à direita, na mesma altura)
         for p, x, y, t in L:
-            if p <= 2 and re.fullmatch(rotulo, t.strip()):
+            if p <= 2 and re.fullmatch(rotulo, t.strip(), re.I):
                 v = sorted((xx, tt) for pp, xx, yy, tt in L if pp == p and abs(yy - y) < 3 and xx > x and re.search(r"R\$", tt))
                 if v and (m := re.search(rf"(-\s*)?R\$\s*({_VALOR})", v[0][1])):
                     return _valor(m[2]) * (-1 if m[1] else 1)

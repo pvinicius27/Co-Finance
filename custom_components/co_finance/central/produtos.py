@@ -66,25 +66,39 @@ def _variacao(ent: list[dict[str, Any]], e: dict[str, Any]) -> tuple[dict[str, A
     return None, None
 
 
-def variacoes(db: dict[str, Any], limite: float = VAR_LISTA) -> dict[str, list[dict[str, Any]]]:
-    """Último preço de cada produto em cada mercado contra a compra anterior ali."""
+# taxa de entrega, frete e serviço não são produto: ficam fora de "Preços que mudaram"
+_NAO_PRODUTO = re.compile(r"\b(ENTREGA|FRETE|TAXA|SERVI[CÇ]O|GORJETA|COUVERT|EMBALAGEM PARA VIAGEM)\b")
+VAR_JANELA = 90  # dias
+
+
+def variacoes(db: dict[str, Any], limite: float = VAR_LISTA, hoje: str | None = None) -> dict[str, list[dict[str, Any]]]:
+    """Preços que mudaram (combinado em 01/12/2026): a referência é a ÚLTIMA compra de cada produto, que tem de estar nos
+    últimos 90 dias (contados de hoje); ela é comparada com a PENÚLTIMA (de outro dia), que também tem de estar nesses 90 dias, em qualquer
+    loja ("loja_mudou" avisa quando foi outra). Só uma compra na janela, medida diferente ou taxa/frete: fica de fora."""
+    from datetime import date, timedelta
+    ini = ((date.fromisoformat(hoje[:10]) if hoje else date.today()) - timedelta(days=VAR_JANELA)).isoformat()
     sub, baix = [], []
     for k, ent in _entradas(db).items():
-        ultimos: dict[str, dict[str, Any]] = {}
-        for e in ent:
-            ultimos[e["cnpj8"] or e["loja"]] = e
-        for e in ultimos.values():
-            if e.get("manual"):
-                continue  # lançado à mão: o valor é o da compra, não preço por unidade
-            a, v = _variacao(ent, e)
-            if a is None or abs(v) < limite:
-                continue
-            (sub if v > 0 else baix).append({
-                "produto": k, "descricao": e["descricao"], "de": a["unit"], "para": e["unit"],
-                "variacao": round(v, 4), "loja": e["loja"], "area": (db["categoria_loja"].get(e["cnpj8"] or "") or [None])[0], "data": e["data"], "data_antes": a["data"],
-                "un": e["un"], "promo_antes": a["promo"], "promo_agora": e["promo"]})
-    ordem = lambda x: x["data"] or ""  # noqa: E731
-    return {"subiram": sorted(sub, key=ordem, reverse=True)[:30], "baixaram": sorted(baix, key=ordem, reverse=True)[:30]}
+        notas = [e for e in ent if not e.get("manual") and (e["data"] or "")[:10] >= ini]  # à mão: valor da compra, não preço
+        if len(notas) < 2:
+            continue
+        e = notas[-1]  # a última; a "penúltima" é a compra anterior de OUTRO dia (no mesmo dia/pedido são itens comprados
+        # juntos, ex.: a máquina e o suporte com o mesmo nome na Shopee — não é mudança de preço)
+        a = next((x for x in reversed(notas[:-1]) if (x["data"] or "")[:10] != (e["data"] or "")[:10]), None)
+        if a is None:
+            continue
+        if _NAO_PRODUTO.search(norm_txt(e["descricao"]).upper()):
+            continue
+        v = _comparar(a, e)
+        if v is None or abs(v) < limite:
+            continue
+        (sub if v > 0 else baix).append({
+            "produto": k, "descricao": e["descricao"], "de": a["unit"], "para": e["unit"],
+            "variacao": round(v, 4), "loja": e["loja"], "loja_antes": a["loja"], "loja_mudou": not _mesma_loja(a, e),
+            "area": (db["categoria_loja"].get(e["cnpj8"] or "") or [None])[0], "data": e["data"], "data_antes": a["data"],
+            "un": e["un"], "promo_antes": a["promo"], "promo_agora": e["promo"]})
+    ordem = lambda x: abs(x["variacao"])  # noqa: E731  maior mudança primeiro
+    return {"subiram": sorted(sub, key=ordem, reverse=True), "baixaram": sorted(baix, key=ordem, reverse=True)}
 
 
 # Biblioteca (compras/biblioteca.json): abreviações das notas ("AMAC" = amaciante) e o tipo de cada produto

@@ -9055,7 +9055,7 @@ registrarCartoes({ layouts: { nubankv: (p) => p.pecas(FICHAS_NUBANKV[p.k.modelo]
 const BaseNova = ComprasCard;  // mesmo arquivo
 // CARTOES: incluído acima (codigo/cartoes/)
 
-const V3_VERSION = "1.0.11";  // a versão da integração (rodapé)
+const V3_VERSION = "1.0.12";  // a versão da integração (rodapé)
 const V3_MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
 const V3_SEMANA = ["S", "T", "Q", "Q", "S", "S", "D"];  // começa na segunda
 const V3_ESCURO = "compras-v3:escuro";
@@ -12057,8 +12057,8 @@ class CoFinanceCard extends BaseV3 {
         <div class="v3-pop-l c2-dlist">${lista}</div></div></div>`;
   }
 
-  // Resumo: preços que subiram e baixaram nos últimos 90 dias — o último preço de cada produto em cada loja contra a compra
-  // anterior na mesma loja (motor: produtos.variacoes). Tocar abre o histórico do produto; "Ver todos" abre a lista inteira aqui.
+  // Resumo: preços que subiram e baixaram — a última compra de cada produto (nos últimos 90 dias) contra a penúltima (também
+  // nos 90 dias), em qualquer loja; "outra loja" quando mudou (motor: produtos.variacoes). Tocar abre o histórico do produto.
   _c2Precos() {
     const d = this._dados || {}, lim = this._c2Mais(this._finHoje(), -90), b = (v) => this._brl(v);
     const rec = (l) => (l || []).filter((x) => String(x.data || "").slice(0, 10) >= lim);
@@ -12066,14 +12066,15 @@ class CoFinanceCard extends BaseV3 {
     if (!su.length && !ba.length) return "";
     const todos = !!this._c2PxTodos, n = todos ? 30 : 4;
     const cap = (s) => { const x = String(s || "").toLowerCase(); return x.charAt(0).toUpperCase() + x.slice(1); };
-    const pc = (v) => `${v > 0 ? "+" : "−"}${Math.round(Math.abs(v) * 100)}%`;
+    const pc = (v) => `${v > 0 ? "+" : "−"}${Math.round(Math.abs(v) * 100)}%`, dm = (s) => { const x = String(s || "").slice(0, 10); return x ? `${x.slice(8, 10)}/${x.slice(5, 7)}` : ""; };
     const lin = (x, up) => `<button class="c2-pxl" data-a="c2-prod" data-k="${this._e(x.produto)}" aria-label="${this._e(cap(x.descricao))}: de ${b(x.de)} para ${b(x.para)}, ${pc(x.variacao)}, abrir o histórico">
-        <span class="c2-pxn"><b>${this._e(cap(x.descricao))}</b><small>${this._e(x.loja || "")} · ${b(x.de)} → ${b(x.para)}</small></span>
+        <span class="c2-pxn"><b>${this._e(cap(x.descricao))}</b><small>${b(x.de)} em ${dm(x.data_antes)} → ${b(x.para)} em ${dm(x.data)}</small>
+          <small>${x.loja_mudou ? `${this._e(x.loja_antes || "")} → ${this._e(x.loja || "")} <i class="c2-pxo">outra loja</i>` : this._e(x.loja || "")}</small></span>
         <b class="c2-pxv">${b(x.para)}</b><span class="c2-pxp ${up ? "up" : "dn"}">${up ? "▲" : "▼"} ${pc(x.variacao)}</span></button>`;
     const col = (t, l, up) => `<div class="c2-pxc"><div class="c2-pxh"><span class="c2-eb">${t}</span><small class="c2-d">${l.length} ${l.length === 1 ? "produto" : "produtos"}</small></div>
         ${l.length ? l.slice(0, n).map((x) => lin(x, up)).join("") : `<div class="c2-d c2-pxv0">Nenhum nos últimos 90 dias.</div>`}</div>`;
     const mais = su.length > 4 || ba.length > 4;
-    return `<section class="v3-card c2-px" aria-label="Preços que mudaram"><div class="v3-hd"><h2>Preços que mudaram <small class="c2-d">na mesma loja · últimos 90 dias · toque para ver o histórico</small></h2></div>
+    return `<section class="v3-card c2-px" aria-label="Preços que mudaram"><div class="v3-hd"><h2>Preços que mudaram <small class="c2-d">última compra × a anterior, nos últimos 90 dias · toque para ver o histórico</small></h2></div>
       <div class="c2-pxg">${col("Subiram", su, true)}${col("Baixaram", ba, false)}</div>
       ${mais ? `<button class="v3-link c2-pxm" data-a="c2-px-todos" aria-expanded="${todos}">${todos ? "Mostrar menos" : "Ver todos"} ›</button>` : ""}</section>`;
   }
@@ -13499,7 +13500,7 @@ class CoFinanceCard extends BaseV3 {
     .c2-pxn{min-width:0;display:grid}.c2-pxn b{font-weight:600;font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.c2-pxn small{color:var(--v3-mut-fg);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
     .c2-pxv{font-variant-numeric:tabular-nums;font-size:13.5px}.c2-pxp{font:700 12px Manrope,system-ui,sans-serif;padding:2px 8px;border-radius:99px;white-space:nowrap}
     .c2-pxp.up{background:oklch(90% .07 25);color:oklch(45% .17 25)}.c2-pxp.dn{background:oklch(90% .08 150);color:oklch(38% .1 150)}
-    .c2-pxv0{padding:10px 0}.c2-pxm{margin-top:10px}
+    .c2-pxv0{padding:10px 0}.c2-pxm{margin-top:10px}.c2-pxo{font-style:normal;font-size:10.5px;font-weight:700;padding:0 6px;border-radius:99px;background:var(--v3-mut);color:var(--v3-mut-fg);margin-left:4px}
     .c2-ddia{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--v3-mut-fg);font-weight:700;margin:14px 0 2px}
     .c2-dl2{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:1px 12px;align-items:center;padding:10px 0;border:0;border-top:1px solid var(--c2-linha);background:none;color:inherit;font:inherit;text-align:left;width:100%}
     button.c2-dl2{cursor:pointer}.c2-ddia+.c2-dl2{border-top:0}

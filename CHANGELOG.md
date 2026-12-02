@@ -2,6 +2,11 @@
 
 Cada versão sai como **Release** no GitHub. O HACS mostra o número da versão (1.0.0, 1.0.1…) e deixa escolher qual instalar: veja [Atualizar ou voltar de versão](README.md#atualizar-ou-voltar-de-versão).
 
+## 1.0.12
+
+- **Leitores de fatura mais robustos:** os rótulos dos bancos (vencimento, total, total anterior, cartão, parcela, saldo anterior, cotação do dólar…) são reconhecidos com letra maiúscula ou minúscula em todos os leitores (Itaú/Latam, Santander, Banco do Brasil, Bradesco, Bradescard, BRB e Inter). Uma mudança na escrita do banco não quebra mais a leitura da fatura.
+- **Resumo · Preços que mudaram:** a referência é a última compra de cada produto, nos últimos 90 dias, comparada com a compra anterior de outro dia, também nos 90 dias, em qualquer loja ("outra loja" quando mudou). Cada linha mostra as duas datas. Taxa de entrega, frete e serviço ficam de fora.
+
 ## 1.0.11
 
 - **Fatura do Itaú / Latam Pass:** os encargos do rotativo que aparecem só no resumo da primeira página ("Encargos (Financiamento + moratório)") voltaram a ser lidos quando o banco escreve com letra maiúscula. Sem eles a soma das linhas não batia com o total e a fatura não era gravada.
