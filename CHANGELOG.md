@@ -2,6 +2,10 @@
 
 Cada versão sai como **Release** no GitHub. O HACS mostra o número da versão (1.0.0, 1.0.1…) e deixa escolher qual instalar: veja [Atualizar ou voltar de versão](README.md#atualizar-ou-voltar-de-versão).
 
+## 1.0.14
+- Janela da fatura e da compra: a faixa **Resumo · Compras · Editar** não some mais quando a lista de compras é comprida
+  (antes ela era espremida até virar uma linha fina e não dava para trocar de aba).
+
 ## 1.0.13
 - Fatura que veio maior porque a anterior não foi paga inteira: o cartão mostra o **valor do boleto** e o **Extrato do ciclo**
   explica a conta (fatura anterior, quanto foi pago e quando, o que ficou, encargos, compras) com os números impressos.

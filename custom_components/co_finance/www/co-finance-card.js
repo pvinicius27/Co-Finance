@@ -8031,7 +8031,7 @@ class ComprasV2Card extends Base {
     .v-vazio{color:var(--c-sub);font-size:13px;padding:12px 4px}
     .v-vazio.grande{text-align:center;padding:28px 8px;background:var(--v-bloco);border-radius:var(--v-r);line-height:1.6}
     .v-rodape{font-size:12px;color:var(--c-sub);text-align:right;padding-top:4px}
-    .v-seg{display:flex;gap:4px;padding:4px;margin:10px 16px 0;border-radius:12px;border:1px solid var(--c-linha);overflow-x:auto;scrollbar-width:none}
+    .v-seg{display:flex;flex:none;min-height:max-content;gap:4px;padding:4px;margin:10px 16px 0;border-radius:12px;border:1px solid var(--c-linha);overflow-x:auto;scrollbar-width:none}
     .v-seg button{flex:1;min-height:36px;border:0;border-radius:9px;background:none;font-weight:600;font-size:13px;color:var(--c-sub);cursor:pointer;white-space:nowrap;padding:0 10px}
     .v-seg button.on{background:var(--v-bloco);color:var(--c-txt)}
     .v-velho{padding:14px 16px 16px;display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
@@ -8079,7 +8079,7 @@ class ComprasV2Card extends Base {
     .v-ft small{font-size:13px;color:var(--c-sub)}
     .v-grande{font-size:36px;font-weight:800;letter-spacing:-1px;line-height:1.1;margin-top:4px}.v-gm{font-size:13px;color:var(--secondary-text-color);margin-top:2px}.v-gms{font-size:12px;color:var(--secondary-text-color);font-weight:400}
     .v-nota-v{font-size:13px;color:var(--c-sub);margin-top:-8px}
-    .v-segf{margin:0}
+    .v-segf{margin:0;flex:none;min-height:max-content}  /* a faixa Resumo · Compras · Editar não encolhe quando o conteúdo é comprido (a rolagem dela zera a altura mínima na grade) */
     .folha.v2larga{width:min(720px,calc(100vw - 24px))}
     .v-grande small{font-size:18px;font-weight:600;color:var(--c-sub);letter-spacing:0}
     .v-imp{display:grid;gap:10px;border:1px solid var(--c-linha);border-radius:16px;padding:14px}
@@ -9080,7 +9080,7 @@ registrarCartoes({ layouts: { nubankv: (p) => p.pecas(FICHAS_NUBANKV[p.k.modelo]
 const BaseNova = ComprasCard;  // mesmo arquivo
 // CARTOES: incluído acima (codigo/cartoes/)
 
-const V3_VERSION = "1.0.13";  // a versão da integração (rodapé)
+const V3_VERSION = "1.0.14";  // a versão da integração (rodapé)
 const V3_MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
 const V3_SEMANA = ["S", "T", "Q", "Q", "S", "S", "D"];  // começa na segunda
 const V3_ESCURO = "compras-v3:escuro";
