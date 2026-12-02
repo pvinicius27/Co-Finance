@@ -9080,7 +9080,7 @@ registrarCartoes({ layouts: { nubankv: (p) => p.pecas(FICHAS_NUBANKV[p.k.modelo]
 const BaseNova = ComprasCard;  // mesmo arquivo
 // CARTOES: incluído acima (codigo/cartoes/)
 
-const V3_VERSION = "1.0.14";  // a versão da integração (rodapé)
+const V3_VERSION = "1.0.15";  // a versão da integração (rodapé)
 const V3_MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
 const V3_SEMANA = ["S", "T", "Q", "Q", "S", "S", "D"];  // começa na segunda
 const V3_ESCURO = "compras-v3:escuro";
@@ -9884,10 +9884,8 @@ class ComprasV3Card extends BaseV2 {
     const heroi = this._c2Heroi ? this._c2Heroi() : `<div class="v3-rks">${kpiC}${kpiP}</div>`;  // devemos / a receber: só no sino · _c2Heroi: o card (compras-v4) troca a faixa de cima
     const alerta = this._v3Alerta();
     const vazio = modo === "mes" && !itens.length;
-    const cal = vazio ? `<section class="v3-card v3-cal"><div class="v3-hd"><h2>Compras em ${this._v3MesT(this._mes)}</h2></div>
-        <div class="v3-vaziol"><span>Nenhuma compra lançada em ${V3_MESES[Number(this._mes.slice(5, 7)) - 1]}${pessoa ? ` de ${this._e(pessoa)}` : ""} ainda. Lance pela nota, pelo Apple Pay ou à mão.</span>
-        ${this._mes === this._mesDe(new Date()) ? `<button class="v3-bt prim" data-a="v2-mais">${V3_SVG("mais")}Lançar</button>` : ""}</div></section>`
-      : modo === "mes" ? this._v3Calendario(lst, idx) : this._v3MesAMes(true);
+    // mês sem compra: o calendário continua (dias vazios); lançar fica no "+" do topo
+    const cal = modo === "mes" ? this._v3Calendario(lst, idx) : this._v3MesAMes(true);
     const cartoes = F ? this._v3Cartoes() : "", futuro = F ? this._v3Futuro() || this._v3PagosMes() : "";
     const onde = vazio ? "" : this._v3Onde(lst, total), mes = modo === "mes" ? this._v3MesAMes(false) : "", pagos = vazio ? "" : this._v3ComoPago(lst);
     const listaPop = this._v3ListaK ? this._v3ListaPop(itensC, idx) : "";
