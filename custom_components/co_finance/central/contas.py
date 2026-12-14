@@ -35,6 +35,19 @@ def valor_pela_data(x: dict[str, Any], dia: str) -> float:
     return x["total"] if not f else (f["valor"] if dia <= f["ate"] else f["depois"])
 
 
+def valor_do_mes(r: dict[str, Any], ref: str) -> tuple[float, float, str | None]:
+    """Conta que se repete: (valor até o vencimento, valor depois, de onde veio) no mês ref (AAAA-MM). Ordem: o ajuste só
+    daquele mês; senão o último reajuste "deste mês em diante" até ref; senão o valor do cadastro. Sem ajuste = como era."""
+    a = (r.get("ajustes") or {}).get(ref)
+    if isinstance(a, dict) and a.get("valor"):
+        return a["valor"], a.get("depois") or a["valor"], "mes"
+    rj = [x for x in r.get("reajustes") or [] if isinstance(x, dict) and x.get("desde", "9999") <= ref and x.get("valor")]
+    if rj:
+        x = max(rj, key=lambda y: y["desde"])
+        return x["valor"], x.get("depois") or x["valor"], f"desde {x['desde']}"
+    return r["valor"], r.get("valor_depois") or r["valor"], None
+
+
 def _recorrentes(db: dict[str, Any], hoje: date | None = None) -> list[dict[str, Any]]:
     """Uma conta por mês desde "desde" até o mês atual (e o seguinte, se a do mês já venceu)."""
     hoje = hoje or date.today()
@@ -51,10 +64,14 @@ def _recorrentes(db: dict[str, Any], hoje: date | None = None) -> list[dict[str,
             venc = venc_do(a, m)
             cid = f"{r['id']}:{a}-{m:02d}"
             pg = _pago(db, cid, venc)
+            v, dep, origem = valor_do_mes(r, f"{a}-{m:02d}")
             x = {"id": cid, "tipo": "conta", "fonte": "recorrente", "fonte_txt": "controle de vocês", "nome": r["nome"], "icone": r["icone"],
                  "vence": venc, "referencia": f"{m:02d}/{a}", "categoria": r["categoria"], "subcategoria": r["subcategoria"], "quem": r["quem"],
-                 "faixas": {"ate": venc, "valor": r["valor"], "depois": r["valor_depois"]}, "pago": pg}
-            x["total"] = round(pg["valor"], 2) if pg and pg.get("valor") else valor_pela_data({**x, "total": r["valor"]}, hoje.isoformat())
+                 "faixas": {"ate": venc, "valor": v, "depois": dep}, "pago": pg,
+                 # o card repete a conta nos meses que vêm com a mesma regra (valor_do_mes) e mostra "ajustado neste mês"
+                 "serie": {"conta": r["id"], "padrao": r["valor"], "padrao_depois": r.get("valor_depois") or r["valor"], "ajuste": origem,
+                           "ajustes": r.get("ajustes") or {}, "reajustes": r.get("reajustes") or []}}
+            x["total"] = round(pg["valor"], 2) if pg and pg.get("valor") else valor_pela_data({**x, "total": v}, hoje.isoformat())
             if venc >= db.get("marco", MARCO_ZERO):
                 out.append(x)
             a, m = (a + 1, 1) if m == 12 else (a, m + 1)

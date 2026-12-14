@@ -938,14 +938,14 @@ def assinaturas(faturas: list[dict[str, Any]], minimo: int = 3) -> list[dict[str
             g = grupos.setdefault((f["banco"], chave_loja(l["descricao"])), {})
             g.setdefault(f["vence"][:7], l)  # uma por fatura
     out = []
-    for (banco, _k), meses in grupos.items():
+    for (banco, chave), meses in grupos.items():
         if len(meses) < minimo:
             continue
         ls = [meses[m] for m in sorted(meses)]
         vals = [l["valor"] for l in ls]
         if not any(l["usd"] for l in ls) and max(vals) > 1.2 * min(vals):  # valor que varia (mercado, posto) não é assinatura
             continue
-        out.append({"banco": banco, "descricao": ls[-1]["descricao"], "finais": sorted({l["final"] for l in ls}),
+        out.append({"banco": banco, "chave": chave, "descricao": ls[-1]["descricao"], "finais": sorted({l["final"] for l in ls}),
                     "meses": len(ls), "primeiro": ls[0]["data"], "ultimo": ls[-1]["data"], "valor_atual": vals[-1],
                     "media": round(sum(vals) / len(vals), 2), "dolar": any(l["usd"] for l in ls)})
     return sorted(out, key=lambda a: -a["media"])

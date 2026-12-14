@@ -270,12 +270,33 @@ def faturas_banco(p: dict[str, Any]) -> dict[str, Any]:
         return {"ok": True, "status": "fatura_banco", "fatura": {**_resumo(f, k), "linhas": linhas, "conferencia": f["conferencia"]}}
     lst = sorted(guardadas.values(), key=lambda f: (f["cartao"], f["vence"]))
     ass = assinaturas(lst)
+    # "Não é assinatura" (A pagar › Assinaturas): a loja sai da lista e dos totais; as compras continuam onde estão
+    ign = {x["chave"]: x for x in db.get("assinaturas_ignoradas") or [] if isinstance(x, dict) and x.get("chave")}
+    ignoradas = [{"chave": k, "descricao": x.get("descricao") or k, "em": x.get("em")} for k, x in ign.items()]
+    ass = [a for a in ass if a["chave"] not in ign]
     for a in ass:
         k = next((x for x in cartoes.values() if x.get("banco") == a["banco"]), {})
         a["cartao"] = k.get("id")
         a["quem"] = sorted({((k.get("finais") or {}).get(fi) or {}).get("quem") or "?" for fi in a["finais"]})
     return {"ok": True, "status": "faturas_banco", "faturas": [_resumo(f, cartoes.get(f["cartao"])) for f in reversed(lst)],
-            "assinaturas": ass, "bancos": BANCOS}
+            "assinaturas": ass, "assinaturas_ignoradas": ignoradas, "bancos": BANCOS}
+
+
+def assinatura(p: dict[str, Any]) -> dict[str, Any]:
+    """{chave, descricao, ignorar: true|false}: "Não é assinatura" (a loja sai da lista de Assinaturas e dos totais dela,
+    em qualquer cartão) ou "Voltar para a lista". Não mexe em compra nem em fatura."""
+    chave = str(p.get("chave") or "").strip()[:60]
+    if not re.fullmatch(r"[A-Z0-9]{1,60}", chave):
+        raise Falha("Loja inválida.")
+    desc = re.sub(r"\s+", " ", str(p.get("descricao") or "")).strip()[:60] or chave
+    with file_lock():
+        db = load_db()
+        lst = [x for x in db.get("assinaturas_ignoradas") or [] if isinstance(x, dict) and x.get("chave") != chave]
+        if p.get("ignorar"):
+            lst.append({"chave": chave, "descricao": desc, "em": now_iso()})
+        db["assinaturas_ignoradas"] = lst
+        save_db(db)
+    return {"ok": True, "status": "assinatura", "mensagem": f"{desc}: {'não é assinatura (saiu da lista)' if p.get('ignorar') else 'voltou para as assinaturas'}."}
 
 
 def fatura_apagar(p: dict[str, Any]) -> dict[str, Any]:

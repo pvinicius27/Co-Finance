@@ -10,7 +10,7 @@ from .base import Falha
 from .categorias import arvore, bem, completar_categorias, ligar_bens, recategorizar, regra, regras
 from .cartoes import cartao, final_cartao, financeiro, lembretes, pagar, parcial_ok
 from .pessoas import pessoa
-from .contas_casa import conta_casa, conta_mes
+from .contas_casa import conta_casa, conta_mes, conta_valor
 from .registro import pedaco, registrar
 from .produtos import consultar, definir_tipo, desvincular, fraldas, produto, produtos, vincular
 from .lista import anexar, apelido, cancelar, desfazer_pago, detalhe, editar, excluir, listar, marcar_pago, mudanca, pagamento_lote, recuperar, apagar_excluida
@@ -22,7 +22,7 @@ from .applepay import applepay, applepay_decidir
 from .contas_agua import agua, agua_apagar, agua_ler
 from .marco import marco
 from .energia import luz, luz_apagar, luz_ler
-from .faturas_banco import antecipacao, fatura_apagar, fatura_ler, faturas_apagar_cartao, faturas_banco
+from .faturas_banco import antecipacao, assinatura, fatura_apagar, fatura_ler, faturas_apagar_cartao, faturas_banco
 from .financiamento import (financiamento, financiamento_ajustar, financiamento_apagar, financiamento_ler, financiamento_pago,
                             financiamento_simular)
 from .importar_faturas import faturas_classificar, faturas_importar, faturas_lojas, faturas_lote, faturas_previa
@@ -39,7 +39,7 @@ ACOES = {"completar_codigos": completar_codigos, "completar_bandeiras": completa
          "regras": regras, "regra": regra, "arvore": arvore,
          "financeiro": financeiro, "pagar": pagar, "lembretes": lembretes, "cartao": cartao, "final_cartao": final_cartao, "pessoa": pessoa, "conta_casa": conta_casa, "conta_mes": conta_mes,
          "applepay": applepay, "applepay_decidir": applepay_decidir, "cartao_aviso": cartao_aviso, "agua": agua, "agua_ler": agua_ler, "agua_apagar": agua_apagar, "luz": luz, "luz_ler": luz_ler, "luz_apagar": luz_apagar, "mudanca": mudanca, "parcial_ok": parcial_ok,
-         "fatura_ler": fatura_ler, "faturas_banco": faturas_banco, "fatura_apagar": fatura_apagar, "faturas_apagar_cartao": faturas_apagar_cartao, "antecipacao": antecipacao, "marco": marco,
+         "fatura_ler": fatura_ler, "faturas_banco": faturas_banco, "assinatura": assinatura, "conta_valor": conta_valor, "fatura_apagar": fatura_apagar, "faturas_apagar_cartao": faturas_apagar_cartao, "antecipacao": antecipacao, "marco": marco,
          "financiamento": financiamento, "financiamento_ler": financiamento_ler, "financiamento_simular": financiamento_simular,
          "financiamento_pago": financiamento_pago, "financiamento_ajustar": financiamento_ajustar, "financiamento_apagar": financiamento_apagar,
          "faturas_previa": faturas_previa, "faturas_importar": faturas_importar, "faturas_lote": faturas_lote,

@@ -132,6 +132,61 @@ def conta_casa(p: dict[str, Any]) -> dict[str, Any]:
     return {"ok": True, "status": "conta_casa", "mensagem": f"{nome} salva."}
 
 
+def conta_valor(p: dict[str, Any]) -> dict[str, Any]:
+    """Valor diferente numa conta que se repete (Word: "não dá para editar o valor de um único mês").
+    {id, ref: "AAAA-MM", escopo: "mes" | "seguintes" | "padrao", valor, valor_depois?}
+    mes: só esse mês; seguintes: desse mês em diante (os meses antes não mudam); padrao: tira o ajuste desse mês.
+    O mês já pago não muda: o valor pago manda (para mudar, "não paguei" e marcar de novo)."""
+    import calendar
+    from .contas import _pago, valor_do_mes
+    ref = _mes(p.get("ref"), "Mês")
+    escopo = p.get("escopo")
+    if escopo not in ("mes", "seguintes", "serie", "padrao"):
+        raise Falha("Escolha: só este mês, este e os próximos, toda a série, ou voltar ao padrão.")
+    with file_lock():
+        db = load_db()
+        r = next((x for x in (db.get("contas_casa") or {}).get("recorrentes") or [] if x["id"] == p.get("id")), None)
+        if not r:
+            raise Falha("Conta não encontrada.")
+        cid = f"{r['id']}:{ref}"
+        a, m = int(ref[:4]), int(ref[5:])
+        if escopo != "serie" and _pago(db, cid, date(a, m, min(r["dia"], calendar.monthrange(a, m)[1])).isoformat()):
+            raise Falha("Este mês já está marcado como pago: o valor pago é o que vale. Para mudar, desmarque o pagamento primeiro.")
+        antes = valor_do_mes(r, ref)[0]
+        aj = dict(r.get("ajustes") or {})
+        if escopo == "padrao":
+            if ref not in aj:
+                raise Falha("Este mês não tem ajuste.")
+            aj.pop(ref)
+            msg = f"{r['nome']} {ref[5:]}/{ref[:4]}: voltou ao padrão ({fmt_brl(valor_do_mes({**r, 'ajustes': aj}, ref)[0])})."
+        else:
+            valor = round(_valor_txt(p.get("valor")) or 0, 2)
+            if valor <= 0:
+                raise Falha("Qual o valor?")
+            depois = round(_valor_txt(p.get("valor_depois")) or 0, 2) or valor
+            if depois < valor:
+                raise Falha(f"O valor depois do vencimento ({fmt_brl(depois)}) ficou menor que o valor até o vencimento ({fmt_brl(valor)}): ajuste os dois.")
+            if escopo == "serie":  # o valor do cadastro, para todos os meses; os meses pagos ficam com o valor pago
+                r["valor"], r["valor_depois"] = valor, depois
+                aj = {}
+                r.pop("reajustes", None)
+                msg = f"{r['nome']}: {fmt_brl(valor)} em todos os meses ainda não pagos (antes {fmt_brl(antes)}); os pagos não mudam."
+            elif escopo == "mes":
+                aj[ref] = {"valor": valor, "depois": depois}
+                msg = f"{r['nome']} {ref[5:]}/{ref[:4]}: {fmt_brl(valor)} só neste mês (antes {fmt_brl(antes)})."
+            else:  # deste mês em diante: os ajustes de um mês só, daqui para frente, dão lugar ao novo valor
+                aj = {k: v for k, v in aj.items() if k < ref}
+                rj = [x for x in r.get("reajustes") or [] if x.get("desde", "") < ref] + [{"desde": ref, "valor": valor, "depois": depois}]
+                r["reajustes"] = rj
+                msg = f"{r['nome']}: {fmt_brl(valor)} de {ref[5:]}/{ref[:4]} em diante (antes {fmt_brl(antes)}); os meses anteriores não mudam."
+        if aj:
+            r["ajustes"] = aj
+        else:
+            r.pop("ajustes", None)
+        save_db(db)
+    return {"ok": True, "status": "conta_valor", "mensagem": msg}
+
+
 def conta_mes(p: dict[str, Any]) -> dict[str, Any]:
     """Luz ou água de companhia sem leitor: vocês digitam a conta do mês. {tipo: luz|agua, ref: "2026-09", valor,
     vence: "2026-10-13", consumo?} ou {tipo, ref, apagar}. O mesmo mês digitado de novo substitui; mês lido de PDF não."""

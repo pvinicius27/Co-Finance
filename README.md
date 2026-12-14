@@ -144,6 +144,17 @@ Para guardar à parte ou levar os dados para outro Home Assistant, use o card em
 
 Os botões aparecem só para administradores. O arquivo pode ter até 16 MB, o que dá milhares de compras.
 
+## Ações (para automações)
+
+O CoFinance registra duas ações no Home Assistant. O card usa as duas; você só precisa delas se quiser montar uma automação própria.
+
+| Ação | O que faz |
+|---|---|
+| `co_finance.pedido` | Recebe um pedido `{"acao": ...}` (o mesmo que o card envia) e devolve a resposta. Exemplo: `{"acao": "financeiro"}` devolve as faturas, as contas da casa e as compras no crédito ainda sem cartão. Pedidos que gravam (pagar, editar, excluir) mudam os seus dados: use com cuidado. |
+| `co_finance.avisar` | Manda o aviso de compra no celular das pessoas que recebem avisos (campos opcionais `status`, `mensagem`, `quem`, `id`). |
+
+O CoFinance não cria condições nem gatilhos de automação próprios.
+
 ## Remover
 
 Em **Configurações › Dispositivos e serviços › CoFinance › ⋮ › Excluir**, o CoFinance sai por inteiro: o item da barra lateral e a pasta `/config/co_dados/co_finance` (compras, cadastros, notas e backups). **Exporte antes** se quiser guardar os dados. Depois, tire o CoFinance também do HACS.

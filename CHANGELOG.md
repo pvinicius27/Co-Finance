@@ -2,6 +2,33 @@
 
 Cada versão sai como **Release** no GitHub. O HACS mostra o número da versão (1.0.0, 1.0.1…) e deixa escolher qual instalar: veja [Atualizar ou voltar de versão](README.md#atualizar-ou-voltar-de-versão).
 
+## 1.1.0
+Tela nova em várias partes e duas funções novas. Os dados de antes continuam valendo; nada precisa ser refeito.
+
+**Resumo**
+- Topo com **Gastei**, **Já paguei** e **Falta pagar**, e a comparação com o normal ao lado ("▼ 12% vs normal"). Variação muito grande aparece como "mais de 3×".
+- **Régua do mês:** os vencimentos num traço do dia 1 ao fim do mês, com o dia de hoje marcado. Tocar num ponto mostra o que vence.
+- Cartões maiores, com o **Extrato do ciclo** ao lado e os botões **Paguei** e **Abrir fatura** ali mesmo.
+- Calendário "Gastos por dia" mais limpo: os dias que ainda não chegaram mostram só o número.
+- Barra de configuração numa linha só ("3 de 6 prontos"), contando os 6 passos certos.
+
+**A pagar**
+- **Valor de um mês só nas contas da casa:** dá para mudar o valor de **só este mês**, **deste mês em diante** ou **de todos os meses não pagos**, e voltar ao padrão. Mês já pago não muda: vale o que foi pago.
+- **Não é assinatura:** tira da lista de Assinaturas uma loja que não é assinatura (as compras continuam onde estão). Dá para voltar.
+- Filtro por cartão no **Mês a mês** e no **Já comprometido**. Cartão sem fatura no mês não aparece mais.
+- Gráfico **Já comprometido** com escala pelas barras (dá para comparar os meses); a média, quando fica muito acima, vira um rótulo no alto. Sem nada comprometido, aparece uma frase em vez do gráfico vazio.
+- Um aviso só quando há conta vencida (antes vinham dois parecidos).
+
+**Lançar e configurar**
+- O **+** do topo agora também abre **Fatura do cartão** e **Conta da casa**.
+- ⚙ Configurações com caixas, campos e horários de aviso no mesmo visual da tela (os horários viraram botões grandes).
+
+**Mais firme**
+- Sem conexão com o Home Assistant no meio do uso: aparece "Sem conexão… Última atualização às HH:MM" com **Tentar de novo**, e os números continuam na tela. Mensagens de erro em português.
+- Valores grandes (a partir de R$ 100 mil) não se sobrepõem no celular; nomes longos de loja terminam com "…".
+- Teclado e leitor de tela: o foco volta ao botão depois de fechar uma janela, o menu ⋯ fecha com Esc, e as barrinhas do topo têm nome.
+- Novo ícone da integração.
+
 ## 1.0.15
 - Resumo: mês sem compras continua mostrando o calendário (dias vazios), sem a mensagem de lançar; lançar fica no "+" do topo.
 

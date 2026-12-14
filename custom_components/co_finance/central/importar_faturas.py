@@ -141,7 +141,7 @@ def _data_da_parcela(data: str, vence: str, p: int) -> str:
 
 
 def _mesma_loja(a: str, b: str) -> bool:
-    """O banco corta o nome em tamanhos diferentes em cada fatura ("JIM.COM # PAULO HE" / "JIM.COM # PAU"): a mesma chave,
+    """O banco corta o nome em tamanhos diferentes em cada fatura ("LOJA.COM # JOAO SI" / "LOJA.COM # JOA"): a mesma chave,
     ou uma o começo da outra (com pelo menos 6 letras)."""
     ka, kb = chave_loja(a), chave_loja(b)
     if ka == kb or (min(len(ka), len(kb)) >= 6 and (ka.startswith(kb) or kb.startswith(ka))):

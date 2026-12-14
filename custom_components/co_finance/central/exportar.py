@@ -55,7 +55,7 @@ def exportar() -> tuple[str, bytes]:
 # caixa dos pedidos). Fica de fora tudo o que é movimento: compras, faturas lidas, notas, pagos, sino, pedidos, Apple Pay.
 SETUP = ("compradores", "pessoas", "cartoes", "contas_casa", "financiamentos", "bens", "categorias", "arvore",
          "categoria_loja", "categoria_loja_v1", "categoria_fatura", "apelidos", "vinculos", "tipo_produto", "avisos",
-         "atalho", "pedidos_email", "marco")
+         "atalho", "pedidos_email", "marco", "assinaturas_ignoradas")
 FORMATO_SETUP = "co_finance_setup/1"
 
 

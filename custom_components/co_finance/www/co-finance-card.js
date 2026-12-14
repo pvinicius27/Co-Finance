@@ -5229,6 +5229,16 @@ class ComprasCard extends HTMLElement {
     return d;
   }
 
+  // erro do navegador ou do HA em português, sem termo técnico (o detalhe fica no console)
+  _msgErro(e) {
+    const m = String(e?.message || e || "");
+    if (m) console.warn("CoFinance:", m);
+    if (/failed to fetch|networkerror|load failed|disconnected|connection|conex|socket|timeout/i.test(m)) return "Sem conexão com o Home Assistant. Confira a rede e tente de novo.";
+    if (/json|unexpected token|syntaxerror/i.test(m)) return "O Home Assistant respondeu de um jeito inesperado. Tente de novo em instantes.";
+    if (/não respondeu/i.test(m)) return "O CoFinance não respondeu. Tente de novo em instantes.";
+    return m || "Algo deu errado. Tente de novo.";
+  }
+
   async _carregar(silencioso = false) {
     if (this._carregando) return;
     this._carregando = true;
@@ -5238,9 +5248,10 @@ class ComprasCard extends HTMLElement {
       // atualização silenciosa (a cada minuto, depois de cada ação): só baixa a lista se algo mudou no HA
       const r = await this._api({ acao: "listar", ...(silencioso && antes ? { desde: antes } : {}) });
       if (r.status !== "igual") this._dados = r;
-      this._erro = null;
+      this._erro = null; this._erroEm = null; this._okEm = new Date();
     } catch (e) {
-      this._erro = e.message || String(e);
+      this._erro = this._msgErro(e);
+      if (this._dados) this._erroEm = new Date();  // já havia dados: eles ficam na tela com um aviso de que não atualizou
     }
     this._carregando = false;
     if (silencioso) {
@@ -7691,7 +7702,8 @@ class ComprasV2Card extends Base {
           : ["Pagamento", pg ? (largada ? "antes do controle" : `${this._finQuando(pg.em)}${pg.valor != null && Math.abs(pg.valor - x.total) > 0.009 ? ` · ${this._brl(pg.valor)}` : ""}`) : "ainda não"],
         x.fonte === "parcelada" ? ["Parcela", `${x.parcela || ""} de ${x.de || ""}`] : null,
         // preço com prazo (internet): a pagar mostra os dois valores; paga no prazo não precisa; paga com o valor maior explica
-        x.fonte === "recorrente" && x.faixas && !pg ? ["Valor", `${this._brl(x.faixas.valor)} até ${dc(x.faixas.ate)} · depois ${this._brl(x.faixas.depois)}`] : null,
+        x.fonte === "recorrente" && x.faixas && !pg ? ["Valor", Math.abs(x.faixas.depois - x.faixas.valor) > 0.004 ? `${this._brl(x.faixas.valor)} até ${dc(x.faixas.ate)} · depois ${this._brl(x.faixas.depois)}` : this._brl(x.faixas.valor)] : null,
+        x.serie?.ajuste && !pg ? ["Ajuste", `<span class="cf-ajb">${x.serie.ajuste === "mes" ? "ajustado neste mês" : `valor novo ${x.serie.ajuste.replace(/desde (\d{4})-(\d{2})/, "desde $2/$1")}`}</span> <small class="v-gms">padrão ${this._brl(x.serie.padrao)}</small>`] : null,
         multa ? ["Por quê", `paga depois de ${dc(x.faixas.ate)}: até lá seria ${this._brl(x.faixas.valor)}`] : null,
         x.fonte === "agua" && x.agua ? ["Consumo", `${x.agua.m3 ?? "—"} m³${x.agua.dias ? ` em ${x.agua.dias} dias` : ""}${x.agua.medio != null ? ` (normal ${x.agua.medio} m³)` : ""}`] : null,
         x.fonte === "luz_pdf" && x.luz?.consumo_kwh != null ? ["Consumo", `${x.luz.consumo_kwh} kWh${x.luz.dias ? ` em ${x.luz.dias} dias` : ""}${x.luz.bandeira ? ` · bandeira ${x.luz.bandeira.toLowerCase()}` : ""}`] : null,
@@ -7712,6 +7724,17 @@ class ComprasV2Card extends Base {
       corpo = `<div class="recibo"><div class="c"><b>${this._e(nome.toUpperCase())}</b><br>${fat ? sub : `${this._e(x.fonte_txt || "")} · ${this._e(x.categoria)}`}</div><hr>${corpoNota}<hr>
         <div class="tot"><span>TOTAL</span><span>${this._brl(x.total)}</span></div>
         <div class="c">${pg ? (largada ? "PAGA ANTES DO CONTROLE" : `PAGA EM ${this._finQuando(pg.em)}`) : x.vence < hoje ? "EM ATRASO" : "A PAGAR"}</div></div>`;
+    } else if (x.serie && !pg && this._hass?.user?.is_admin) {
+      // conta que se repete, ainda não paga: o valor deste mês (Word) — só este mês, este e os próximos, ou toda a série
+      const ref = x.vence.slice(0, 7), esc = this._cfEsc || "mes", dif = Math.abs(x.faixas.depois - x.faixas.valor) > 0.004;
+      const nmM = `${V2_MESES[Number(ref.slice(5, 7)) - 1]} de ${ref.slice(0, 4)}`, br = (v) => String(v.toFixed(2)).replace(".", ",");
+      const op = (k, t, d) => `<label class="cf-esc${esc === k ? " on" : ""}"><input type="radio" name="cf-esc" value="${k}" data-a="cf-esc" ${esc === k ? "checked" : ""}><span><b>${t}</b><small>${d}</small></span></label>`;
+      corpo = `<div class="v-parte cf-vm"><h3>Valor de ${nmM}</h3>
+        <label class="cf-vml">Valor${dif ? " até o vencimento" : ""}<input id="cf-vm-v" type="text" inputmode="decimal" value="${br(x.faixas.valor)}" autocomplete="off"></label>
+        ${dif ? `<label class="cf-vml">Depois do vencimento<input id="cf-vm-d" type="text" inputmode="decimal" value="${br(x.faixas.depois)}" autocomplete="off"></label>` : ""}
+        <fieldset class="cf-escs"><legend>Aplicar em</legend>${op("mes", "Só este mês", `${nmM}; os outros meses continuam como estão`)}${op("seguintes", "Este e os próximos", `de ${nmM} em diante; os meses anteriores não mudam`)}${op("serie", "Toda a série", "todos os meses ainda não pagos; os pagos ficam com o valor pago")}</fieldset>
+        <div class="cf-vmb"><button class="btn prim" data-a="cf-vm-salvar" data-k="${this._e(x.serie.conta)}" data-r="${ref}">Salvar valor</button>${x.serie.ajuste === "mes" ? `<button class="btn" data-a="cf-vm-padrao" data-k="${this._e(x.serie.conta)}" data-r="${ref}">Voltar ao padrão (${this._brl(x.serie.padrao)})</button>` : ""}</div>
+        <p class="cf-vmn">Nome, dia do vencimento e quem paga: ⚙ Configurações › Contas da casa.</p></div>`;
     } else {
       // em Editar, a conta já paga mostra a correção (data, hora, "não paguei") sem precisar ligar o modo de correção
       const tpl = document.createElement("template"), antes = this._fCorrigir;
@@ -9080,7 +9103,7 @@ registrarCartoes({ layouts: { nubankv: (p) => p.pecas(FICHAS_NUBANKV[p.k.modelo]
 const BaseNova = ComprasCard;  // mesmo arquivo
 // CARTOES: incluído acima (codigo/cartoes/)
 
-const V3_VERSION = "1.0.15";  // a versão da integração (rodapé)
+const V3_VERSION = "1.1.0";  // a versão da integração (rodapé)
 const V3_MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
 const V3_SEMANA = ["S", "T", "Q", "Q", "S", "S", "D"];  // começa na segunda
 const V3_ESCURO = "compras-v3:escuro";
@@ -9693,6 +9716,8 @@ class ComprasV3Card extends BaseV2 {
           ${this._v2Mais ? `<div class="v-menu" role="menu">
             <button role="menuitem" data-a="novo">${V3_SVG("lapis")}<span><b>Lançar compra</b><small>sem nota, à mão</small></span></button>
             <button role="menuitem" data-a="upload">${V3_SVG("recibo")}<span><b>Enviar nota fiscal</b><small>foto, PDF ou XML</small></span></button>
+            ${this._hass?.user?.is_admin ? `<button role="menuitem" data-a="cf-mais-fat">${V3_SVG("conta")}<span><b>Fatura do cartão</b><small>PDF do banco, com as parcelas</small></span></button>
+            <button role="menuitem" data-a="cf-mais-casa">${V3_SVG("casa")}<span><b>Conta da casa</b><small>PDF ou valor do mês</small></span></button>` : ""}
           </div>` : ""}</div>
         ${this._hass?.user?.is_admin ? `<button class="v3-ib${aba === "config" ? " on" : ""}" data-a="v2-config" aria-pressed="${aba === "config"}" aria-label="Configurações" title="Configurações">${V3_SVG("engrenagem")}</button>` : ""}
       </div>`;
@@ -9730,7 +9755,8 @@ class ComprasV3Card extends BaseV2 {
 
   _v3Corpo(d) {
     const aba = this._v2Aba;
-    const aviso = this._aviso && !this._aberta && !this._fConta ? `<div class="aviso" role="status">${this._e(this._aviso)}</div>` : "";
+    const aviso = (this._aviso && !this._aberta && !this._fConta ? `<div class="aviso" role="status">${this._e(this._aviso)}</div>` : "")
+      + (this._erro && this._dados && this._erroEm ? `<div class="v3-falha" role="alert"><span>${this._e(this._erro)} ${(() => { const t = this._okEm; return t ? `<small>Última atualização às ${String(t.getHours()).padStart(2, "0")}:${String(t.getMinutes()).padStart(2, "0")}.</small>` : ""; })()}</span><button class="v3-bt" data-a="recarregar">Tentar de novo</button></div>` : "");
     if (aba === "inicio") return aviso + this._v3Passos() + this._v3Resumo();
     if (aba === "contas") return aviso + this._v3Pagar();
     if (aba === "produtos") return this._prodVista === "precos" ? `<div class="v-velho">${this._telaProdutos()}</div>` : aviso + this._v3Produtos();
@@ -9816,14 +9842,14 @@ class ComprasV3Card extends BaseV2 {
     const valor = this._semReal(c) ? this._moeda(c.moeda) : this._brl(v);
     const ic = { ok: "check", ok2: "check", aviso: "alerta", rec: "alerta", "": "relogio" }[tom];
     return `<button class="v3-it${sel}" ${abre}><span class="v3-it-ic">${V3_SVG(this._v3Icone(c))}</span>
-      <span class="v3-it-t"><b><i style="background:${this._cor(c.quem)}"></i>${this._e(c.loja_curta || c.conta?.nome || "")}</b>
+      <span class="v3-it-t"><b title="${this._e(c.loja_curta || c.conta?.nome || "")}"><i style="background:${this._cor(c.quem)}"></i><span class="v3-it-n">${this._e(c.loja_curta || c.conta?.nome || "")}</span></b>
         <small>${this._e(c.conta ? c.conta.fonte_txt || "conta da casa" : this._v3PagTxt(c))}${parc ? ` · ${parc.i.parcela} de ${parc.i.de}` : lanc?.length === 1 ? ` · fatura de ${this._v3FatM(lanc[0].f.vence)}` : ""}</small></span>
       <span class="v3-it-v"><b>${valor}</b><em class="v3-st ${tom}">${V3_SVG(ic)}${st}</em></span></button>`;
   }
 
   // compras agrupadas por dia (Hoje, Ontem, 22 de outubro…)
   _v3Lista(itens, idx) {
-    if (!itens.length) return `<div class="v3-vazio">Nenhuma compra em ${this._e(this._finPeriodoTxt())}${this._fQuem === "Todos" ? "" : ` de ${this._e(this._fQuem)}`}.</div>`;
+    if (!itens.length) return `<div class="v3-vazio">Nenhuma compra em ${this._e(this._finPeriodoTxt())}${this._fQuem === "Todos" ? "" : ` de ${this._e(this._fQuem)}`}.${this._v3Busca ? "" : "<br><small>Para lançar uma compra, toque em <b>+</b> no alto.</small>"}</div>`;
     const hoje = this._finHoje(), ontem = (() => { const x = new Date(); x.setDate(x.getDate() - 1); return `${this._mesDe(x)}-${String(x.getDate()).padStart(2, "0")}`; })();
     const g = new Map();
     for (const it of itens) { const k = String(it.c.emissao).slice(0, 10); if (!g.has(k)) g.set(k, []); g.get(k).push(it); }
@@ -9981,10 +10007,10 @@ class ComprasV3Card extends BaseV2 {
   _v3Passos() {
     const h = this._v2Passos();
     if (!h) return "";
-    const feitos = (h.match(/class="v-passo ok"/g) || []).length, total = (h.match(/class="v-passo/g) || []).length;
+    const feitos = (h.match(/class="v-passo ok"/g) || []).length, total = (h.match(/class="v-passo[ "]/g) || []).length;  // não conta a caixa "v-passos"
     const m = h.match(/<b>([^<]+)<\/b><small>[^<]*<\/small><\/span>\s*<button class="btn prim" data-a="v2-passo" data-k="([^"]+)">/);
     const prox = m ? [null, m[2]] : null, tit = m ? m[1] : "";
-    return `<div class="v3-cfg"><span>Configuração: <b>${feitos} de ${total}</b> prontos${tit ? ` · próximo: ${tit}` : ""}</span><i class="v3-cfg-b" aria-hidden="true"><em style="width:${(feitos / Math.max(1, total) * 100).toFixed(0)}%"></em></i>
+    return `<div class="v3-cfg"><span>Configuração: <b>${feitos} de ${total}</b> prontos<span class="v3-cfg-p">${tit ? ` · próximo: ${tit}` : ""}</span></span><i class="v3-cfg-b" aria-hidden="true"><em style="width:${(feitos / Math.max(1, total) * 100).toFixed(0)}%"></em></i>
       ${prox ? `<button class="v3-link" data-a="v2-passo" data-k="${prox[1]}">Continuar ${V3_SVG("dir")}</button>` : ""}</div>`;
   }
 
@@ -10266,8 +10292,18 @@ class ComprasV3Card extends BaseV2 {
             gasto: true, rotulo: `Gasto ${quandoG}`, n: comp.length, acao: "v2-cart" } : undefined };
       })
       .sort((a, b) => modo === "mes" ? ordem(a).localeCompare(ordem(b)) : (b.x?.total || 0) - (a.x?.total || 0));
-    const cards = [...credito, ...(F.cartoes || []).filter((k) => k.credito === false).map((k) => ({ k, x: this._finGastoX(k, doDia, quandoG, "v2-cart") })).filter((c) => c.x)];
-    if (!cards.length) return `<section class="v3-card"><div class="v3-hd"><h2>Cartões</h2></div><div class="v3-vazio">Nenhum cartão${pessoa ? ` de ${this._e(pessoa)}` : ""} cadastrado.</div></section>`;
+    // só os cartões com movimento no período: fatura (aberta, fechada ou paga) ou compras. Sem nada no período o cartão
+    // some deste mês e volta sozinho no mês em que tiver fatura ou compra (o cadastro não muda; o histórico fica)
+    const comMovimento = (c) => !!c.x && [c.x.total, c.x.boleto, c.x.a_pagar].some((v) => Math.abs(v || 0) > 0.004);
+    const cards = [...credito.filter(comMovimento), ...(F.cartoes || []).filter((k) => k.credito === false).map((k) => ({ k, x: this._finGastoX(k, doDia, quandoG, "v2-cart") })).filter(comMovimento)];
+    this._v3CartoesLista = cards;  // vazia também: o card (compras-v4) não pode reaproveitar a lista do período anterior
+    if (!cards.length) {
+      const temCartao = (F.cartoes || []).some((k) => !pessoa || (k.usam || []).includes(pessoa));
+      const per = modo === "mes" ? `em ${V3_MESES[Number(this._mes.slice(5, 7)) - 1].toLowerCase()} de ${this._mes.slice(0, 4)}` : modo === "ano" ? `em ${this._fAno}` : "no período";
+      return `<section class="v3-card c2-cc cf-cc-vazio"><div class="v3-hd"><h2>Cartões</h2><span class="c2-d">0 cartões · <b>${this._brl(0)}</b></span></div><div class="v3-vazio">${temCartao
+        ? `Nenhuma fatura de cartão ${per}${pessoa ? ` para ${this._e(pessoa)}` : ""}.`
+        : `Nenhum cartão${pessoa ? ` de ${this._e(pessoa)}` : ""} cadastrado. <button class="v3-link" data-a="v2-config">Cadastrar em ⚙ Configurações</button>`}</div></section>`;
+    }
     this._fCartLista = cards.map((c) => c.k.id);
     if (!this._fCartLista.includes(this._fCartSel)) this._fCartSel = this._fCartLista[0];
     this._v3CartoesLista = cards;  // o card (compras-v4) desenha os mesmos cartões do jeito dele
@@ -11523,6 +11559,7 @@ class ComprasV3Card extends BaseV2 {
     .v3-it-ic.g{width:44px;height:44px;border-radius:14px}
     .v3-it:hover .v3-it-ic,.v3-it.sel .v3-it-ic{background:var(--v3-card)}
     .v3-it-t{display:grid;min-width:0}.v3-it-t b{display:flex;align-items:center;gap:6px;font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .v3-it-n{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
     .v3-it-t b i,.v3-chip i,.v3-dnome i{width:8px;height:8px;border-radius:50%;flex:none;display:inline-block}
     .v3-it-t small{font-size:12px;color:var(--v3-mut-fg);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
     .v3-it-v{display:grid;justify-items:end;gap:3px}.v3-it-v b{font-size:14px;font-weight:600;white-space:nowrap}
@@ -11921,11 +11958,21 @@ class CoFinanceCard extends BaseV3 {
         const m = this._finSomaMes(i.x.vence.slice(0, 7), k), dia = i.x.vence.slice(8, 10);
         const ult = new Date(Number(m.slice(0, 4)), Number(m.slice(5, 7)), 0).getDate(), vence = `${m}-${String(Math.min(Number(dia), ult)).padStart(2, "0")}`;
         if (vence >= lim || tem.has(`${nome}|${m}`)) continue;
-        o.k += i.valor; o.itens.push({ x: { ...i.x, id: `${i.x.id}~${m}`, vence, previsto: true }, valor: i.valor });
+        const vm = i.x.serie ? this._cfValorSerie(i.x.serie, m) : null, val = vm ? vm.valor : i.valor;
+        o.k += val; o.itens.push({ x: { ...i.x, id: `${i.x.id}~${m}`, vence, previsto: true, ...(vm ? { total: val, faixas: { ...i.x.faixas, valor: vm.valor, depois: vm.depois }, serie: { ...i.x.serie, ajuste: vm.ajuste } } : {}) }, valor: val });
       }
     }
     o.itens.sort((a, b) => a.x.vence.localeCompare(b.x.vence));
     return { ...o, total: o.c + o.k };
+  }
+
+  // conta que se repete: o valor do mês ref (AAAA-MM), mesma regra do motor (central/contas.py valor_do_mes)
+  _cfValorSerie(se, ref) {
+    const a = (se.ajustes || {})[ref];
+    if (a?.valor) return { valor: a.valor, depois: a.depois || a.valor, ajuste: "mes" };
+    const rj = (se.reajustes || []).filter((x) => x?.valor && (x.desde || "9999") <= ref).sort((x, y) => y.desde.localeCompare(x.desde))[0];
+    if (rj) return { valor: rj.valor, depois: rj.depois || rj.valor, ajuste: `desde ${rj.desde}` };
+    return { valor: se.padrao, depois: se.padrao_depois || se.padrao, ajuste: null };
   }
 
   // as parcelas previstas do financiamento (as mesmas da aba Financiamento); pede uma vez e redesenha quando chegam
@@ -11958,21 +12005,21 @@ class CoFinanceCard extends BaseV3 {
     const mesHoje = hoje.slice(0, 7), atual = modo === "mes" && this._mes === mesHoje, futuro = modo === "mes" && this._mes > mesHoje;
     const ate = atual ? " até hoje" : "", quando = modo === "mes" ? "" : modo === "ano" ? ` de ${this._fAno}` : " desde o início";
     const P = { v: ["Pix/débito", "--c2-vista"], k: ["Contas fixas", "--c2-contas"], c: ["Cartão", "--c2-cartao"], s: ["Sem forma", "--c2-sem"] };
-    const fina = (o, ks, det) => `<div class="c2-fina${det ? " clic" : ""}"${det ? "" : ' aria-hidden="true"'}>${ks.filter((k) => o[k] > 0.004).map((k) => det ? `<button data-a="c2-det" data-k="${det}:${k}" title="${P[k][0]}: ${b(o[k])} · ver" style="flex:${o[k].toFixed(2)};background:var(${P[k][1]})"></button>` : `<u style="flex:${o[k].toFixed(2)};background:var(${P[k][1]})"></u>`).join("")}</div>`;
+    const fina = (o, ks, det) => `<div class="c2-fina${det ? " clic" : ""}"${det ? "" : ' aria-hidden="true"'}>${ks.filter((k) => o[k] > 0.004).map((k) => det ? `<button data-a="c2-det" data-k="${det}:${k}" aria-label="${P[k][0]}: ${b(o[k])}, ver detalhe" title="${P[k][0]}: ${b(o[k])} · ver" style="flex:${o[k].toFixed(2)};background:var(${P[k][1]})"></button>` : `<u style="flex:${o[k].toFixed(2)};background:var(${P[k][1]})"></u>`).join("")}</div>`;
     // A pagar no período escolhido (abre em 30 dias)
     const hor = this._c2Hor || 30, fimH = hor === 365 ? this._c2Mais(hoje, 365) : this._c2Mais(hoje, hor);
     const doH = futuro ? a.itens.filter((i) => i.x.vence.startsWith(this._mes)) : a.itens.filter((i) => i.x.vence <= fimH);
     const hk = doH.filter((i) => i.x.tipo !== "fatura").reduce((s, i) => s + i.valor, 0), hf = doH.reduce((s, i) => s + i.valor, 0) - hk;
     const sel = `<select class="c2-hor" data-c2hor aria-label="Período do A pagar">${[[30, "30 dias"], [60, "60 dias"], [90, "90 dias"], [365, "12 meses"]].map(([v, n]) => `<option value="${v}"${v === hor ? " selected" : ""}>${n}</option>`).join("")}</select>`;
     const nmFut = C2_MESES[Number(this._mes.slice(5, 7)) - 1];
-    const blocoA = `<div>${futuro ? `<span class="c2-eb">A pagar em ${nmFut}</span>` : `<span class="c2-ebl"><span class="c2-eb">A pagar · próximos</span>${sel}</span>`}<span class="c2-v">${b(hk + hf)}</span>
-      <span class="c2-d">${doH.length} ${doH.length === 1 ? "vencimento" : "vencimentos"}${futuro ? "" : ` até ${fimH.slice(8, 10)}/${fimH.slice(5, 7)}`}${hor === 365 && !futuro ? " · inclui as parcelas do financiamento" : " · quando vence cada um, na régua abaixo"}</span>
+    const blocoA = `<div>${futuro ? `<span class="c2-eb">Falta pagar em ${nmFut}</span>` : `<span class="c2-ebl"><span class="c2-eb">Falta pagar</span>${sel}</span>`}<span class="c2-v">${b(hk + hf)}</span>
+      <span class="c2-d">${doH.length} ${doH.length === 1 ? "vencimento" : "vencimentos"}${futuro ? "" : ` até ${fimH.slice(8, 10)}/${fimH.slice(5, 7)}`}${futuro ? "" : " · de hoje em diante"}${hor === 365 && !futuro ? " · inclui as parcelas do financiamento" : ""}</span>
       ${fina({ k: hk, c: hf }, ["k", "c"])}<div class="c2-leg"><span><i style="background:var(--c2-contas)"></i>Contas fixas <b>${b(hk)}</b></span><span><i style="background:var(--c2-cartao)"></i>Faturas <b>${b(hf)}</b></span></div></div>`;
-    const regua = futuro ? this._c2Regua(doH, `${this._mes}-01`, `Vencimentos de ${nmFut}`, false, 30)
-      : (atual || modo !== "mes") ? this._c2Regua(doH, hoje, `Próximos ${hor === 365 ? "12 meses" : `${hor} dias`}`, true, hor) : "";
+    const regua = modo === "mes" ? this._c2ReguaDoMes(a)
+      : this._c2Regua(doH, hoje, `Próximos ${hor === 365 ? "12 meses" : `${hor} dias`}`, true, hor);
     if (futuro) return `<section class="v3-card c2-heroi"><div class="c2-tres">
-        <div class="fora"><span class="c2-eb">Gastos</span><span class="c2-v">—</span><span class="c2-d">o mês ainda não começou</span></div>
-        <div class="fora"><span class="c2-eb">Pagamentos</span><span class="c2-v">—</span><span class="c2-d">nada saiu ainda</span></div>${blocoA}</div>${regua}</section>`;
+        <div class="fora"><span class="c2-eb">Gastei</span><span class="c2-v">—</span><span class="c2-d">o mês ainda não começou</span></div>
+        <div class="fora"><span class="c2-eb">Já paguei</span><span class="c2-v">—</span><span class="c2-d">nada saiu ainda</span></div>${blocoA}</div>${regua}</section>`;
     const sk = this._c2Tend();
     const naH = this._fFin.pagos_na_hora || [], nSem = this._v3Itens(this._finFiltradas().filter((l) => { if (l.c.conta) return false; const pgs = (l.c.pago_com || []).filter((pg) => pg.tipo && pg.valor > 0); return !pgs.length || pgs.some((pg) => pg.tipo !== "Crédito" && !naH.includes(pg.tipo)); })).length;
     const semF = g.s > 0.004 ? `<button class="c2-sem" data-a="v3-lista" data-k="c-sem" aria-label="${nSem} compras sem forma de pagamento, ${b(g.s)}: corrigir"><i></i><span>${nSem} sem forma · ${b(g.s)} · <u>Corrigir</u></span></button>` : "";
@@ -11981,16 +12028,46 @@ class CoFinanceCard extends BaseV3 {
     this._c2AntDe = { itens: p.antecip, per: modo === "mes" ? `${C2_MESES[Number(this._mes.slice(5, 7)) - 1]} de ${this._mes.slice(0, 4)}` : modo === "ano" ? String(this._fAno) : "todo o período" };
     const ant = nA ? ` · inclui <button class="c2-antl" data-a="c2-ant" aria-haspopup="dialog">${nA} ${nA === 1 ? "antecipação" : "antecipações"} (${b(sA)}) ›</button>` : "";
     const exp = !!this._c2Exp;
-    return `<section class="v3-card c2-heroi${exp ? "" : " recolhido"}" aria-label="Gastos, Pagamentos e A pagar"><div class="c2-tres">
-      <div><span class="c2-ebl"><span class="c2-eb" title="Pela data da compra. O cartão ${atual ? "deste mês" : "do período"} vai para as próximas faturas.">Gastos${ate}${quando}</span>${g.s > 0.004 ? `<button class="c2-alerta" data-a="c2-det" data-k="g:s" title="${nSem} compras sem forma de pagamento · ${b(g.s)} · toque para corrigir">⚠ ${nSem}</button>` : ""}</span><button class="c2-v c2-vbtn" data-a="c2-det" data-k="g" title="Ver o detalhe dos gastos">${b(g.total)}${sk ? `<em class="c2-tend ${sk.cls}" title="${sk.tit}">${sk.txt}</em>` : ""}</button>
+    const lg = [g.total, p.total, hk + hf].some((v) => b(v).length > 13);  // R$ 100.000,00 ou mais: os valores não cabem lado a lado no celular
+    return `<section class="v3-card c2-heroi${exp ? "" : " recolhido"}" aria-label="Gastei, Já paguei e Falta pagar"><div class="c2-tres${lg ? " longo" : ""}">
+      <div><span class="c2-ebl"><span class="c2-eb" title="Pela data da compra. O cartão ${atual ? "deste mês" : "do período"} vai para as próximas faturas.">Gastei${quando}</span>${sk ? `<em class="c2-tend ${sk.cls}" title="${sk.tit}">${sk.txt} <small>vs normal</small></em>` : ""}${g.s > 0.004 ? `<button class="c2-alerta" data-a="c2-det" data-k="g:s" title="${nSem} compras sem forma de pagamento · ${b(g.s)} · toque para corrigir">⚠ ${nSem}</button>` : ""}</span><button class="c2-v c2-vbtn" data-a="c2-det" data-k="g" title="Ver o detalhe dos gastos">${b(g.total)}</button>
         <span class="c2-d">pela data da compra · o cartão ${atual ? "deste mês" : "do período"} vai para as próximas faturas</span>${fina(g, ["k", "v", "c", "s"], "g")}
         <div class="c2-leg"><span><i style="background:var(--c2-contas)"></i>Contas fixas <b>${b(g.k)}</b></span><span><i style="background:var(--c2-vista)"></i>Pix/débito <b>${b(g.v)}</b></span>
           <span title="compras no cartão neste período: vão para as próximas faturas"><i style="background:var(--c2-cartao)"></i>Cartão (${atual ? "deste mês" : "do período"}) <b>${b(g.c)}</b></span>${semF}</div></div>
-      <div><span class="c2-eb" title="Pela data em que o dinheiro saiu. As faturas são de compras anteriores.">Pagamentos${ate}${quando}</span><button class="c2-v c2-vbtn" data-a="c2-det" data-k="p" title="Ver o detalhe dos pagamentos">${b(p.total)}</button>
+      <div><span class="c2-eb" title="Pela data em que o dinheiro saiu. As faturas são de compras anteriores.">Já paguei${quando}</span><button class="c2-v c2-vbtn" data-a="c2-det" data-k="p" title="Ver o detalhe dos pagamentos">${b(p.total)}</button>
         <span class="c2-d">pela data em que o dinheiro saiu · as faturas são de compras anteriores${ant}</span>${fina({ v: p.v, k: p.k, c: p.c }, ["k", "v", "c"], "p")}
         <div class="c2-leg"><span><i style="background:var(--c2-contas)"></i>Contas fixas <b>${b(p.k)}</b></span><span><i style="background:var(--c2-vista)"></i>Pix/débito <b>${b(p.v)}</b></span>
           <span title="faturas que venceram e foram pagas (e antecipações): compras dos meses anteriores"><i style="background:var(--c2-cartao)"></i>Faturas (compras anteriores) <b>${b(p.c)}</b></span></div></div>
-      ${blocoA}</div>${modo === "ano" ? this._c2DestaquesAno(g) : ""}<button class="c2-exp" data-a="c2-exp" aria-expanded="${exp}">${exp ? "Menos detalhes ▴" : "Detalhes ▾"}</button>${regua}</section>`;
+      ${blocoA}</div>${exp ? "" : `<div class="cf-legb" aria-hidden="true"><span><i style="background:var(--c2-contas)"></i>Contas fixas</span><span><i style="background:var(--c2-vista)"></i>Pix/débito</span><span><i style="background:var(--c2-cartao)"></i>Cartão e faturas</span></div>`}${modo === "ano" ? this._c2DestaquesAno(g) : ""}<button class="c2-exp" data-a="c2-exp" aria-expanded="${exp}">${exp ? "Menos detalhes ▴" : "Detalhes ▾"}</button>${regua}</section>`;
+  }
+
+  // fileira "Todos os cartões · A · B…" que filtra um gráfico com um toque (Word: sem abrir janela nem menu); a escolha
+  // fica até tocar em "Todos os cartões" ou no × do título
+  _cfChips(ids, sel, acao, rotulo) {
+    if (ids.length < 2 && !sel) return "";
+    const F = this._fFin, nome = (id) => { const k = (F.cartoes || []).find((x) => x.id === id); return k ? this._finNomeCartao(k) : id; };
+    return `<div class="cf-chips" role="group" aria-label="${rotulo}"><button data-a="${acao}" data-k="" aria-pressed="${!sel}">Todos os cartões</button>${ids
+      .map((id) => `<button data-a="${acao}" data-k="${this._e(id)}" aria-pressed="${sel === id}">${this._e(nome(id))}</button>`).join("")}</div>`;
+  }
+
+  // vencimentos do mês escolhido no topo: o que já foi pago (o valor pago), o que está em aberto (inclusive vencido) e, nos
+  // meses que vêm, o previsto (contas que se repetem, média de luz e água, parcelas do financiamento) — o mesmo do A pagar
+  _c2ReguaDoMes(A) {
+    const mes = this._mes, hoje = this._finHoje(), pessoa = this._fQuem;
+    const dias = new Date(Number(mes.slice(0, 4)), Number(mes.slice(5, 7)), 0).getDate();
+    const itens = [], vistos = new Set();
+    for (const x of this._finObrigacoes()) {
+      if (!x.vence.startsWith(mes) || (x.tipo !== "fatura" && !this._finDoFiltro(x))) continue;
+      const pago = !!x.pago && !x.pago.parcial;
+      const base = pago ? x.total : (x.a_pagar ?? x.total);
+      const v = x.tipo === "fatura" ? this._c2ParteFat(x, pessoa, base) : base;
+      if (!(v > 0.004)) continue;
+      vistos.add(x.id); itens.push({ x, valor: v, pago, vencida: !pago && x.vence < hoje });
+    }
+    for (const i of A.itens) if (i.x.vence.startsWith(mes) && !vistos.has(i.x.id)) itens.push({ ...i, pago: false });
+    itens.sort((a, b) => a.x.vence.localeCompare(b.x.vence));
+    const nm = C2_MESES[Number(mes.slice(5, 7)) - 1];
+    return this._c2Regua(itens, `${mes}-01`, `Vencimentos · ${nm} de ${mes.slice(0, 4)}`, false, dias - 1, { hoje: mes === hoje.slice(0, 7) ? hoje : null });
   }
 
   _c2Montar({ alerta, heroi, cal, cartoes, onde, mes, pagos, listaPop }) {
@@ -12158,7 +12235,7 @@ class CoFinanceCard extends BaseV3 {
 
   // A pagar olha de hoje para frente: no lugar do mês, o período (30/60/90 dias, 12 meses), no mesmo lugar do cabeçalho
   _v3Topo() {
-    const h = super._v3Topo();
+    const h = this._cfTopoMenu(super._v3Topo());
     if (this._v2Aba !== "contas") return h;
     const tp = document.createElement("template"); tp.innerHTML = h;
     const per = tp.content.querySelector(".v3-perg");
@@ -12210,7 +12287,7 @@ class CoFinanceCard extends BaseV3 {
       const x = i.x, tp = tipoDe(x), d = new Date(x.vence + "T12:00"), aberta = x.tipo === "fatura" && x.fecha && x.fecha >= hoje;
       const nome = x.tipo === "fatura" ? `Fatura ${this._c2NomeCartao(x)}` : x.nome;
       const sub = x.previsto ? `<em class="c2p-prev">${x.media ? "previsto · média" : "previsto"}</em>` : x.tipo === "fatura" ? (aberta ? `aberta · fecha ${dm(x.fecha)}${x.antecipado ? " · já descontada a antecipação" : ""}` : `fechou ${dm(x.fecha || x.vence)}`) : this._e(x.fonte_txt || "");
-      const acao = x.previsto ? "" : aberta ? `<button class="c2p-link" data-a="c2-antecipar" data-k="${this._e(x.cartao)}" title="Pagou parte desta fatura antes de ela fechar? Registre aqui">Antecipar…</button>` : `<button class="c2p-bt pri" data-a="f-pagar" data-k="${this._e(x.id)}">Paguei</button>`;
+      const acao = x.previsto ? "" : aberta ? `<button class="c2p-link" data-a="c2-antecipar" data-k="${this._e(x.cartao)}" title="Pagou parte desta fatura antes de ela fechar? Registre aqui">Antecipar</button>` : `<button class="c2p-bt pri" data-a="f-pagar" data-k="${this._e(x.id)}">Paguei</button>`;
       return `<div class="c2p-vl"><span class="c2p-dt"><b>${d.getDate()}</b><small>${C2_MESES[d.getMonth()].slice(0, 3)}</small></span>
         <${x.previsto ? "span" : `button data-a="f-conta" data-k="${this._e(x.id)}"`} class="c2p-vn"><span class="c2p-vt"><i style="background:var(${COR[tp]})"></i>${this._e(nome)}</span><span class="c2-d">${sub}</span></${x.previsto ? "span" : "button"}>
         <span class="c2p-va"><b>${b(i.valor)}</b>${acao}</span></div>`;
@@ -12222,16 +12299,19 @@ class CoFinanceCard extends BaseV3 {
     const parc = this._c2Parcelamentos(), meses = Array.from({ length: 12 }, (_, i) => this._finSomaMes(hoje.slice(0, 7), i + 1));
     const gSel = this._c2PcSel || null, doG = (i) => !gSel || (i.x.tipo === "fatura" && i.x.cartao === gSel);  // com um cartão escolhido, só as faturas dele
     const porM = meses.map((m) => { const o = { m, n: 0, k: 0, f: 0 }; for (const i of A.itens) if (i.x.vence.startsWith(m) && doG(i)) o[tipoDe(i.x)] += i.valor; o.t = o.n + o.k + o.f; o.fim = parc.filter((q) => q.fim.startsWith(m) && (!gSel || q.cartao === gSel)).map((q) => q.loja); return o; });
-    const maior = Math.max(1, gSel ? 0 : media, ...porM.map((o) => o.t)), passo = maior > 20000 ? 10000 : maior > 6000 ? 5000 : maior > 2400 ? 1000 : 500, topo = Math.ceil(maior * 1.12 / passo) * passo, y = (v) => (100 - v / topo * 100).toFixed(2);
+    const dMax = Math.max(1, ...porM.map((o) => o.t)), medNa = !!(media && !gSel && media <= dMax * 1.3);  // a escala segue as barras; a média longe delas vira só um rótulo no alto
+    const maior = Math.max(dMax, medNa ? media : 0), passo = maior > 20000 ? 10000 : maior > 6000 ? 5000 : maior > 2400 ? 1000 : 500, topo = Math.ceil(maior * 1.12 / passo) * passo, y = (v) => (100 - v / topo * 100).toFixed(2);
     const marcas = []; for (let v = 0; v <= topo; v += passo) marcas.push(v);
     const mil = (v) => `${(v / 1000).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} mil`;
-    const mm = `<section class="v3-card c2-mm"><div class="v3-hd"><h2>Já comprometido, mês a mês${gSel ? ` <span class="c2p-chipf">${this._e(this._c2NomeCartao({ cartao: gSel }))}<button data-a="c2-pcsel" data-k="" aria-label="Mostrar a casa toda">×</button></span>` : ""}</h2><span class="c2-d">toque num mês para ver o que sai · <em class="c2p-selo">✓ 10</em> = terminam 10 parcelamentos</span></div>
+    const idsPc = [...new Set(A.itens.filter((i) => i.x.tipo === "fatura" && i.x.cartao).map((i) => i.x.cartao))];
+    const mm = `<section class="v3-card c2-mm"><div class="v3-hd"><h2>Já comprometido, mês a mês${gSel ? ` <span class="c2p-chipf">${this._e(this._c2NomeCartao({ cartao: gSel }))}<button data-a="c2-pcsel" data-k="" aria-label="Mostrar a casa toda">×</button></span>` : ""}</h2><span class="c2-d">toque num mês para ver o que sai${porM.some((o) => o.fim.length) ? ` · <em class="c2p-selo">✓ n</em> = parcelamentos que terminam no mês` : ""}</span></div>${this._cfChips(idsPc, gSel, "cf-filtro-pc", "Filtrar o gráfico por cartão")}
       <div class="c2-mrol"><div class="c2-mmg2 c2p-mmg"><div class="c2-meixo">${marcas.map((v) => `<span class="c2-my" style="top:${y(v)}%">${v ? `${(v / 1000).toLocaleString("pt-BR")} mil` : "0"}</span>`).join("")}</div>
-      <div class="c2-mcols c2p-cols"><div class="c2-marea">${marcas.map((v) => `<i class="c2-mgl" style="top:${y(v)}%"></i>`).join("")}${media && !gSel ? `<i class="c2-mmed" style="top:${y(media)}%"></i><span class="c2-mmedt" style="top:${y(media)}%">média ${mil(media)}</span>` : ""}</div>
+      <div class="c2-mcols c2p-cols"><div class="c2-marea">${marcas.map((v) => `<i class="c2-mgl" style="top:${y(v)}%"></i>`).join("")}${media && !gSel ? (medNa ? `<i class="c2-mmed" style="top:${y(media)}%"></i><span class="c2-mmedt" style="top:${y(media)}%">média ${mil(media)}</span>` : `<span class="c2-mmedt cf-medfora" style="top:0%" title="A média do que você paga fica acima da escala deste gráfico">média ${mil(media)} ↑</span>`) : ""}</div>
       ${porM.map((o) => `<div class="c2-mmc c2p-mc" role="button" tabindex="0" data-a="c2-pmes" data-k="${o.m}" aria-haspopup="dialog" title="${C2_MESES[Number(o.m.slice(5, 7)) - 1]}: ${b(o.t)} · financiamento ${b(o.n)} · contas ${b(o.k)} · faturas e parcelas ${b(o.f)}${o.fim.length ? ` · termina: ${o.fim.join(", ")}` : ""}">
         <span class="c2-mmb"><span class="c2-mmv${media && o.t > media * 1.1 ? " acima" : ""}" style="bottom:${(o.t / topo * 100).toFixed(2)}%">${o.t > 0.004 ? (o.t < 1000 ? Math.round(o.t).toLocaleString("pt-BR") : mil(o.t)) : ""}</span><span class="c2-pil" style="height:${(o.t / topo * 100).toFixed(2)}%"><u style="flex:${o.f.toFixed(2)};background:var(--c2-cartao)"></u><u style="flex:${o.k.toFixed(2)};background:var(--c2-contas)"></u><u style="flex:${o.n.toFixed(2)};background:var(--c2-fin)"></u></span></span>
         <small>${nmM(o.m)}${o.fim.length ? `<em class="c2p-selo" title="Terminam: ${this._e(o.fim.join(", "))}">✓ ${o.fim.length}</em>` : ""}</small></div>`).join("")}</div></div></div>
       <div class="c2-mml">${porM.some((o) => o.n > 0.004) ? `<span><i style="background:var(--c2-fin)"></i>Financiamento</span>` : ""}${porM.some((o) => o.k > 0.004) ? `<span><i style="background:var(--c2-contas)"></i>Contas fixas</span>` : ""}${porM.some((o) => o.f > 0.004) ? `<span><i style="background:var(--c2-cartao)"></i>Faturas e parcelas</span>` : ""}${gSel ? "" : `<span><i class="med"></i>média do que você paga</span>`}</div></section>`;
+    const mmF = !gSel && !porM.some((o) => o.t > 0.004) ? `<section class="v3-card c2-mm"><div class="v3-hd"><h2>Já comprometido, mês a mês</h2></div><div class="v3-vazio">Nada comprometido para os próximos 12 meses.</div></section>` : mm;
     // 5. por cartão: a fatura atual + as que já têm parcelas; tocar num cartão filtra os parcelamentos
     const cred = (F.cartoes || []).filter((k) => k.credito !== false && k.ativo !== false);
     const pf = (x) => this._c2ParteFat(x, this._fQuem);
@@ -12329,7 +12409,7 @@ class CoFinanceCard extends BaseV3 {
     }
     // o que já existia: cartão com Ver fatura/Antecipei, contas da casa, assinaturas, correção do histórico, antecipações que não vieram
     const velho = super._v3Pagar(), tpl = document.createElement("template"); tpl.innerHTML = velho;
-    const avisos = [...tpl.content.children].filter((e) => e.classList.contains("v3-alerta")).map((e) => e.outerHTML).join("");
+    const avisos = atrasadas.length ? "" : [...tpl.content.children].filter((e) => e.classList.contains("v3-alerta")).map((e) => e.outerHTML).join("");  // com vencida, a faixa vermelha (com o Paguei) já diz
     const resto = [...tpl.content.querySelectorAll("section.v3-card, .v-velho")].filter((e) => !e.parentElement?.closest("section.v3-card, .v-velho"))
       .filter((e) => {  // por enquanto só fica o que não tem lugar novo: o histórico (corrigir) e o cartão quando o formulário de antecipação está aberto
         const h = e.querySelector(".v3-hd h2")?.textContent || "";
@@ -12337,8 +12417,8 @@ class CoFinanceCard extends BaseV3 {
         return /^Cartões/.test(h) && !!this._v3AntForm;
       }).map((e) => e.outerHTML).join("");
     const recolhidos = this._c2Casa() + this._c2Assinaturas();
-    if (!this._v2Largo) return `<div class="c2-res">${avisos}${atr}${totS}${vence}${porCart}${mm}${recolhidos}${resto}</div>`;
-    return `<div class="c2-res larga">${avisos}${atr}${totS}${vence}${porCart}${mm}<div class="c2p-velho">${recolhidos}${resto}</div></div>`;
+    if (!this._v2Largo) return `<div class="c2-res">${avisos}${atr}${totS}${vence}${porCart}${mmF}${recolhidos}${resto}</div>`;
+    return `<div class="c2-res larga">${avisos}${atr}${totS}${vence}${porCart}${mmF}<div class="c2p-velho">${recolhidos}${resto}</div></div>`;
   }
 
   _c2DestaquesAno(g) {
@@ -12399,10 +12479,16 @@ class CoFinanceCard extends BaseV3 {
     const porK = {}; for (const a of at) porK[a.cartao] = (porK[a.cartao] || 0) + (a.valor_atual || 0);
     const resumo = `${A.length} ${A.length === 1 ? "cobrança que se repete" : "cobranças que se repetem"}${parou ? ` · <b>${parou} parou?</b>` : ""}`;
     const chips = `<div class="c2p-chips"><span>Por ano <b>${b(mes * 12)}</b></span>${Object.entries(porK).sort((a, c) => c[1] - a[1]).map(([k, v]) => `<span>${this._e(nomeK(k))} <b>${b(v)}</b></span>`).join("")}</div>`;
+    // "Não é assinatura" (Word): gasto habitual com valor parecido todo mês (posto, barbearia, restaurante) sai da lista e
+    // dos totais, nesta loja em qualquer cartão; a compra continua nas outras telas. "Ignoradas (N)" desfaz.
+    const IG = this._fFatCache?.assinaturas_ignoradas || [], olho = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18"/><path d="M10.6 5.1A10 10 0 0 1 12 5c5 0 9 4.5 10 7a13 13 0 0 1-2.6 3.6M6.6 6.6A13 13 0 0 0 2 12c1 2.5 5 7 10 7a9.7 9.7 0 0 0 4.4-1"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>`;
     const linhas = A.slice().sort((a, c) => (ativa(a) ? 0 : 1) - (ativa(c) ? 0 : 1) || c.valor_atual - a.valor_atual).map((a) => `<div class="c2p-ln"><span class="c2p-av">${this._e((a.descricao.replace(/^[^A-Za-z]*/, "")[0] || "?").toUpperCase())}</span>
       <span class="c2p-lt">${this._e(a.descricao)}</span><span class="c2-d c2p-ls">${this._e(nomeK(a.cartao))} · há ${a.meses} ${a.meses === 1 ? "mês" : "meses"}</span>
-      <span class="c2p-la"><b>${b(a.valor_atual)}</b><em class="c2p-st ${ativa(a) ? "ok" : "av"}">${ativa(a) ? "ativa" : "parou?"}</em></span></div>`).join("");
-    return this._c2Faixa("ass", ico, "Assinaturas", resumo, b(mes), "por mês", `${chips}<div class="c2p-col2">${linhas}</div><div class="c2p-links"><button class="c2p-link" data-a="f-fat" data-k="assinaturas">Ver todas ›</button></div>`);
+      <span class="c2p-la"><b>${b(a.valor_atual)}</b><em class="c2p-st ${ativa(a) ? "ok" : "av"}">${ativa(a) ? "ativa" : "parou?"}</em>${a.chave ? `<button class="cf-assx" data-a="cf-ass" data-k="${this._e(a.chave)}" data-d="${this._e(a.descricao)}" data-ign="1" title="Não é assinatura: tirar da lista" aria-label="Não é assinatura: ${this._e(a.descricao)}">${olho}</button>` : ""}</span></div>`).join("");
+    const ign = IG.length ? `<button class="c2p-link" data-a="cf-ass-ver" aria-expanded="${!!this._cfAssIgn}">Ignoradas (${IG.length}) ${this._cfAssIgn ? "▴" : "▾"}</button>` : "";
+    const ignL = this._cfAssIgn && IG.length ? `<div class="cf-assign"><span class="c2-d">Marcadas como "não é assinatura" (as compras continuam nas outras telas):</span>${IG.map((x) => `<div class="cf-assil"><span>${this._e(x.descricao)}</span><button class="c2p-link" data-a="cf-ass" data-k="${this._e(x.chave)}" data-d="${this._e(x.descricao)}" data-ign="0">Voltar para a lista</button></div>`).join("")}</div>` : "";
+    const dica = A.length ? `<p class="cf-assdica">Algo aqui não é assinatura (posto, barbearia, restaurante)? Toque em ${olho} na linha: sai da lista e dos totais; a compra continua.</p>` : "";
+    return this._c2Faixa("ass", ico, "Assinaturas", resumo, b(mes), "por mês", `${chips}${dica}<div class="c2p-col2">${linhas}</div>${ignL}<div class="c2p-links">${ign}<button class="c2p-link" data-a="f-fat" data-k="assinaturas">Ver todas ›</button></div>`);
   }
 
   // ---------------------------------------------------------------- aba Áreas
@@ -12427,11 +12513,11 @@ class CoFinanceCard extends BaseV3 {
     const ref = (f) => modo !== "mes" ? null : cmp === "ant" ? doMes(this._finSomaMes(this._mes, -1), f) : [1, 2, 3, 4, 5, 6].reduce((s, i) => s + doMes(this._finSomaMes(this._mes, -i), f), 0) / 6;
     const refA = Object.fromEntries(por.map(([a]) => [a, ref((l) => l.area === a)])), refT = ref();
     const pct = (v, r) => (r && r >= 1 ? (v - r) / r : null);
-    const tendTxt = (v, r) => { const x = pct(v, r); if (x === null) return ""; if (Math.abs(x) < 0.05) return `<span class="c2a-tr igual">= normal</span>`; return `<span class="c2a-tr ${x > 0 ? "sobe" : "desce"}">${x > 0 ? "▲" : "▼"} ${Math.round(Math.abs(x) * 100)}%</span>`; };
+    const tendTxt = (v, r) => { const x = pct(v, r); if (x === null) return ""; if (Math.abs(x) < 0.05) return `<span class="c2a-tr igual">= normal</span>`; return `<span class="c2a-tr ${x > 0 ? "sobe" : "desce"}">${this._cfPct(x)}</span>`; };
     const alerta = (v, r) => r !== null && r >= 50 && v > r * 1.5 && v - r >= 150;
     const dT = pct(total, refT);
     const topo = `<div class="c2a-topo"><div><span class="c2-eb">Para onde foi o dinheiro · ${this._e(quando)}</span>
-      <div class="c2a-tot"><span class="c2-v">${b(total)}</span>${dT !== null && Math.abs(dT) >= 0.005 ? `<em class="c2-tend ${dT > 0 ? "sobe" : "desce"}">${dT > 0 ? "▲" : "▼"} ${Math.round(Math.abs(dT) * 100)}%</em>` : ""}</div>
+      <div class="c2a-tot"><span class="c2-v">${b(total)}</span>${dT !== null && Math.abs(dT) >= 0.005 ? `<em class="c2-tend ${dT > 0 ? "sobe" : "desce"}">${this._cfPct(dT)}</em>` : ""}</div>
       <span class="c2-d">${fix === "sem" ? "sem as contas fixas (financiamento, água, luz, internet…)" : "com as contas fixas"}${modo === "mes" ? ` · contra ${cmp === "ant" ? C2_MESES[Number(this._finSomaMes(this._mes, -1).slice(5, 7)) - 1] : "a média dos 6 meses anteriores"}` : ""}</span></div>${chaves}</div>`;
     const mx = por[0][1], todas = !!this._c2ArTodas, vis = todas ? por : por.slice(0, 8);
     const linhas = vis.map(([a, v]) => { const r = refA[a], al = alerta(v, r);
@@ -12793,21 +12879,26 @@ class CoFinanceCard extends BaseV3 {
   _c2NomeCartao(f) { const k = (this._fFin?.cartoes || []).find((y) => y.id === f.cartao); return k ? this._finNomeCartao(k) : "do cartão"; }
 
   // "▲ 6%": os Gastos do dia a dia (sem contas e sem bens duráveis) contra o normal dos últimos 12 meses até este dia
+  // "▲ 16%"; acima de 3 vezes o normal, em palavras (um número como "▲ 56621%" não ajuda a decidir nada)
+  _cfPct(x) { return `${x > 0 ? "▲" : "▼"} ${x >= 3 ? "mais de 3×" : `${Math.round(Math.abs(x) * 100)}%`}`; }
+
   _c2Tend() {
     if (this._fModo !== "mes") return null;
     const lstC = this._finFiltradas().filter((l) => !l.c.conta), tot = lstC.reduce((s, l) => s + l.valor, 0);
     const dia = tot - lstC.filter((l) => this._finBem(l)).reduce((s, l) => s + l.valor, 0), t = this._finTipico(true, true);
     if (!(t?.valor > 50) || tot < 0.004) return null;
     const v = (dia - t.valor) / t.valor, sobe = v > 0;
-    return { cls: sobe ? "sobe" : "desce", txt: `${sobe ? "▲" : "▼"} ${Math.round(Math.abs(v) * 100)}%`,
+    return { cls: sobe ? "sobe" : "desce", txt: this._cfPct(v),
       tit: `dia a dia ${sobe ? "acima" : "abaixo"} do normal${t.ate ? " para esta altura do mês" : ""} (${this._brl(t.valor)})` };
   }
 
   // régua: cada vencimento é um ponto (quadrado = fatura, círculo = conta); a até 3 dias um do outro viram um grupo
   // régua dos vencimentos: até 30 dias, um ponto por dia; 60 e 90 dias, dias a até 3 dias de distância juntos ("8/9/12",
   // "25 a 28/11"); 12 meses, um ponto por mês. Se dois rótulos encostam, um vai para cima da linha. Tocar abre a janela.
-  _c2Regua(itens, ini, rot, comHoje, dias = 30) {
-    if (!itens.length) return "";
+  _c2Regua(itens, ini, rot, comHoje, dias = 30, mesF = null) {
+    // mesF = { hoje: "AAAA-MM-DD" | null }: régua do mês escolhido no topo, do dia 1 ao último (o pedido do Word: um mês
+    // fechado em vez da janela de 30 dias a partir de hoje); "hoje" aparece só no mês atual, no dia certo
+    if (!itens.length && !mesF) return "";
     const off = (d) => Math.round((new Date(d + "T12:00") - new Date(ini + "T12:00")) / 864e5), dm = (d) => `${d.slice(8, 10)}/${d.slice(5, 7)}`;
     const porMes = dias > 90, junta = dias > 30 ? 3 : 0, g = [];
     for (const i of itens) {
@@ -12825,10 +12916,12 @@ class CoFinanceCard extends BaseV3 {
     let ultB = -999, ultC = -999;
     for (const x of g) { if (porMes || x.a - ultB > folga) { x.alt = false; ultB = x.a; } else if (x.a - ultC > folga) { x.alt = true; ultC = x.a; } else x.so = true; }
     const tot = itens.reduce((s, i) => s + i.valor, 0), ab = this._c2Rg?.[rot], mil = (v) => `${(v / 1000).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} mil`;
+    const dHoje = mesF?.hoje ? off(mesF.hoje) : null;
     const marcas = g.map((x, n) => {
-      const v = x.l.reduce((s, i) => s + i.valor, 0), perto = comHoje && !porMes && off(x.ini) <= 7, tipos = [...new Set(x.l.map((i) => (i.x.tipo === "fatura" ? "f" : "k")))];
-      return `<button class="c2-rm${perto ? " perto" : ""}${ab === n ? " on" : ""}${x.alt ? " alt" : ""}${x.so ? " so" : ""}" data-a="c2-rg" data-k="${this._e(rot)}|${n}" style="left:${x.pos.toFixed(2)}%" aria-haspopup="dialog" aria-label="${x.rot}: ${this._brl(v)}, ${x.l.length} ${x.l.length === 1 ? "item" : "itens"}">
-        <span class="c2-ric">${tipos.map((tp) => `<i class="${tp}"></i>`).join("")}</span><span class="c2-rd">${x.rot}</span><b>${porMes ? mil(v) : this._brl(v)}</b></button>`;
+      const pago = x.l.every((i) => i.pago), aberto = x.l.filter((i) => !i.pago), venc = x.l.some((i) => i.vencida);
+      const v = x.l.reduce((s, i) => s + i.valor, 0), perto = mesF ? (dHoje != null && aberto.length > 0 && off(x.ini) >= dHoje && off(x.ini) - dHoje <= 7) : comHoje && !porMes && off(x.ini) <= 7, tipos = [...new Set(x.l.map((i) => (i.x.tipo === "fatura" ? "f" : "k")))];
+      return `<button class="c2-rm${perto ? " perto" : ""}${pago ? " pago" : ""}${venc ? " venc" : ""}${ab === n ? " on" : ""}${x.alt ? " alt" : ""}${x.so ? " so" : ""}" data-a="c2-rg" data-k="${this._e(rot)}|${n}" style="left:${x.pos.toFixed(2)}%" aria-haspopup="dialog" aria-label="${x.rot}: ${this._brl(v)}, ${x.l.length} ${x.l.length === 1 ? "item" : "itens"}${pago ? ", pago" : venc ? ", tem conta vencida" : ""}">
+        <span class="c2-ric">${tipos.map((tp) => `<i class="${tp}"></i>`).join("")}</span><span class="c2-rd">${mesF && dHoje != null && off(x.ini) === dHoje ? "hoje" : x.rot}${pago ? " ✓" : venc ? " · vencida" : ""}</span><b>${porMes ? mil(v) : this._brl(v)}</b></button>`;
     }).join("");
     const sem = porMes ? "" : [7, 14, 21, 28, 35, 42, 49, 56, 63, 70, 77, 84].filter((s) => s < dias).map((s) => `<i class="c2-rt" style="left:${(s / dias * 100).toFixed(2)}%"></i>`).join("");
     if (ab != null && g[ab]) {
@@ -12838,10 +12931,28 @@ class CoFinanceCard extends BaseV3 {
           <button class="v3-ib" data-a="c2-rg-fechar" aria-label="Fechar">✕</button></div>
         <div class="v3-pop-l c2-rl">${x.l.map((i) => {
           const nome = i.x.tipo === "fatura" ? `Fatura ${this._c2NomeCartao(i.x)}` : i.x.nome, ac = i.x.previsto ? "" : ` data-a="f-conta" data-k="${this._e(i.x.id)}"`;
-          return `<${ac ? "button" : "div"} class="c2-rli"${ac}><span><i class="${i.x.tipo === "fatura" ? "f" : "k"}"></i>${this._e(nome)} <small>· ${dm(i.x.vence)}${i.x.previsto ? (i.x.media ? " (previsto · média)" : " (previsto)") : ""}</small></span><b>${this._brl(i.valor)}</b>${ac ? `<span class="c2-rla">Abrir ›</span>` : ""}</${ac ? "button" : "div"}>`;
+          return `<${ac ? "button" : "div"} class="c2-rli"${ac}><span><i class="${i.x.tipo === "fatura" ? "f" : "k"}"></i>${this._e(nome)} <small>· ${dm(i.x.vence)}${i.x.previsto ? (i.x.media ? " (previsto · média)" : " (previsto)") : ""}${i.pago ? " · ✓ paga" : i.vencida ? " · vencida" : ""}</small></span><b>${this._brl(i.valor)}</b>${ac ? `<span class="c2-rla">Abrir ›</span>` : ""}</${ac ? "button" : "div"}>`;
         }).join("")}</div></div></div>`;
     }
     const largo = !this._v2Largo && dias > 30;  // celular com período longo: a régua fica mais larga e desliza para o lado
+    if (mesF) {  // mês fechado: contagem e total do mês; o que falta pagar à parte; dias 1, 8, 15, 22, 29 marcados; vazio = R$ 0,00
+      const falta = itens.filter((i) => !i.pago).reduce((s, i) => s + i.valor, 0), nPg = itens.filter((i) => i.pago).length;
+      // as datas das pontas (1/MM e último dia) somem quando uma marca está perto (não encavalam); "hoje" vira o rótulo
+      // da marca quando um vencimento cai hoje (o ponto continua)
+      const perto = (d) => g.some((x) => Math.abs(off(x.ini) - (d - 1)) <= 2), hojeNaMarca = dHoje != null && g.some((x) => off(x.ini) === dHoje);
+      // quadro estreito (celular): a régua fica só com as marcas e, embaixo, a lista do que falta pagar (Proposta A)
+      const abertos = itens.filter((i) => !i.pago), tudoL = !!this._cfRgTudo, mostra = tudoL ? itens : abertos.slice(0, 3);
+      const linha = (i) => {
+        const nome = i.x.tipo === "fatura" ? `Fatura ${this._c2NomeCartao(i.x)}` : i.x.nome, ac = i.x.previsto ? "" : ` data-a="f-conta" data-k="${this._e(i.x.id)}"`, tg = ac ? "button" : "div";
+        const nota = i.vencida ? "vencida" : i.pago ? "paga" : i.x.previsto ? "previsto" : "";
+        return `<${tg} class="cf-rgi${i.vencida ? " venc" : ""}${i.pago ? " pago" : ""}"${ac}><span class="cf-rgid">${mesF.hoje && i.x.vence === mesF.hoje ? "hoje" : dm(i.x.vence)}</span><i class="${i.x.tipo === "fatura" ? "f" : "k"}"></i><span class="cf-rgin">${this._e(nome)}${nota ? ` <small>· ${nota}</small>` : ""}</span><b>${this._brl(i.valor)}</b></${tg}>`;
+      };
+      const listaR = itens.length ? `<div class="cf-rgl">${mostra.length ? mostra.map(linha).join("") : `<span class="cf-rgok">Tudo pago neste mês.</span>`}${itens.length > mostra.length || tudoL ? `<button class="cf-rgmais" data-a="cf-rg-tudo" aria-expanded="${tudoL}">${tudoL ? "Mostrar só o que falta" : `Ver os ${itens.length} vencimentos`}</button>` : ""}</div>` : "";
+      const ult = dias + 1, dmes = ini.slice(5, 7), diaM = [1, ult].filter((d) => !perto(d)).map((d) => `<i class="cf-rgd" style="left:${((d - 1) / dias * 100).toFixed(2)}%">${d}/${dmes}</i>`).join("");
+      return `<div class="c2-rg cf-rgm"><div class="c2-rcab"><span class="c2-eb">${rot}</span><span class="c2-d">${itens.length} ${itens.length === 1 ? "vencimento" : "vencimentos"} · <b>${this._brl(tot)}</b>${nPg && falta > 0.004 ? ` · falta <b>${this._brl(falta)}</b>` : nPg && itens.length ? " · tudo pago" : ""}</span></div>
+      <div class="c2-rrol"><div class="c2-rtr"><span class="c2-rli0"></span>${sem}${diaM}${dHoje != null ? `<span class="c2-rh${hojeNaMarca ? " cf-rhs" : ""}" style="left:${(dHoje / dias * 100).toFixed(2)}%">${hojeNaMarca ? "" : "hoje"}</span>` : ""}${marcas}${itens.length ? "" : `<span class="cf-rgv">Nada vence neste mês.</span>`}</div></div>
+      ${listaR}<div class="c2-rleg"><span><i class="f"></i>fatura de cartão</span><span><i class="k"></i>conta fixa</span>${nPg ? "<span>✓ = paga (mais clara)</span>" : ""}${dHoje != null ? "<span>mais forte = vence em até 7 dias</span>" : ""}</div></div>`;
+    }
     return `<div class="c2-rg"><div class="c2-rcab"><span class="c2-eb">${rot}</span><span class="c2-d">${largo ? "arraste para o lado ↔ · " : ""}${itens.length} ${itens.length === 1 ? "vencimento" : "vencimentos"} · <b>${this._brl(tot)}</b></span></div>
       <div class="c2-rrol${largo ? " larga" : ""}"><div class="c2-rtr${porMes ? " mes" : ""}"><span class="c2-rli0"></span>${sem}${comHoje && !porMes ? `<span class="c2-rh">hoje</span>` : ""}${marcas}</div></div>
       <div class="c2-rleg"><span><i class="f"></i>fatura de cartão</span><span><i class="k"></i>conta fixa</span>${comHoje && !porMes ? "<span>mais forte = vence em até 7 dias</span>" : ""}</div></div>`;
@@ -12880,23 +12991,24 @@ class CoFinanceCard extends BaseV3 {
     };
     const seloSel = sel ? `<div class="c2-slf">${selo(sel.x)}</div>` : "";
     const antesH = sel?.antes ? `<div class="c2-antes">${C2_MESES[Number(sel.antes.vence.slice(5, 7)) - 1].slice(0, 3)}: <b>${b(sel.antes.gasto_mes ?? sel.antes.total)}</b> ${sel.antes.pago ? `<span class="c2-okt">✓ paga${sel.antes.pago?.em ? ` em ${dmA(String(sel.antes.pago.em).slice(0, 10))}` : ""}</span>` : "a pagar"}</div>` : "";
-    const troca = `<span class="c2-vis" role="group" aria-label="Como mostrar os cartões"><button data-a="c2-vista" data-k="carteira" aria-pressed="${vista === "carteira"}">▤ Empilhados</button><button data-a="c2-vista" data-k="fila" aria-pressed="${vista === "fila"}">▥ Lado a lado</button></span>`;
+    const troca = `<span class="c2-vis" role="group" aria-label="Como mostrar os cartões"><button data-a="c2-vista" data-k="carteira" aria-pressed="${vista === "carteira"}">Empilhados</button><button data-a="c2-vista" data-k="fila" aria-pressed="${vista === "fila"}">Lado a lado</button></span>`;
     let frente;
+    const ant = cards[i - 1]?.k.id, prox = cards[i + 1]?.k.id;
+    const navcc = `<div class="c2-navcc">
+        <button class="c2-seta" ${ant ? `data-a="f-cart-sel" data-k="${this._e(ant)}"` : "disabled"} aria-label="Cartão anterior">${C2_ICO.esq}</button>
+        <span class="c2-pts" role="img" aria-label="Cartão ${i + 1} de ${cards.length}">${cards.map((_, j) => `<i class="${j === i ? "on" : ""}"></i>`).join("")}</span>
+        <button class="c2-seta" ${prox ? `data-a="f-cart-sel" data-k="${this._e(prox)}"` : "disabled"} aria-label="Próximo cartão">${C2_ICO.dir}</button></div>`;
     if (vista === "fila") {
       const faces = cards.map((c, j) => {
         const o = j - i, a = Math.abs(o);
         return `<div class="c2-cf${o === 0 ? " on" : ""}" ${o === 0 ? "" : `data-a="f-cart-sel" data-k="${this._e(c.k.id)}" role="button" tabindex="0"`} aria-label="${this._e(this._finNomeCartao(c.k))}"
           style="--o:${o};--a:${a};z-index:${20 - a};${a > 2 ? "opacity:0;pointer-events:none;" : ""}">${this._finCartaoFace(c.k, c.x)}</div>`;
       }).join("");
-      const ant = cards[i - 1]?.k.id, prox = cards[i + 1]?.k.id;
-      frente = `<div class="c2-leque"><div class="c2-palco">${faces}</div><div class="c2-navcc">
-        <button class="c2-seta" ${ant ? `data-a="f-cart-sel" data-k="${this._e(ant)}"` : "disabled"} aria-label="Cartão anterior">${C2_ICO.esq}</button>
-        <span class="c2-pts">${cards.map((_, j) => `<i class="${j === i ? "on" : ""}"></i>`).join("")}</span>
-        <button class="c2-seta" ${prox ? `data-a="f-cart-sel" data-k="${this._e(prox)}"` : "disabled"} aria-label="Próximo cartão">${C2_ICO.dir}</button></div>${seloSel}${antesH}</div>`;
+      frente = `<div class="c2-leque"><div class="c2-palco">${faces}</div>${navcc}${seloSel}${antesH}</div>`;
     } else {
       const tp = document.createElement("template"); tp.innerHTML = this._finPilha(cards, i);
       for (const f of tp.content.querySelectorAll(".fpk[data-k]")) { const c = cards.find((y) => y.k.id === f.getAttribute("data-k")); const vazio = f.querySelector("span:not([class])"); if (c && vazio) vazio.innerHTML = selo(c.x); }
-      frente = `<div class="c2-cart">${tp.innerHTML}${seloSel}${antesH}</div>`;
+      frente = `<div class="cf-cartw"><div class="c2-cart">${tp.innerHTML}${seloSel}${antesH}</div>${cards.length > 1 ? navcc : ""}</div>`;
     }
     return `<section class="v3-card c2-cc"><div class="v3-hd"><h2>${tit}</h2><span class="c2-cch"><span class="c2-d">${cards.length} ${cards.length === 1 ? "cartão" : "cartões"} · <b>${b(tot)}</b></span>${troca}</span></div>
       <div class="c2-ccx">${frente}<div class="c2-dets">${cards.map((c, j) => this._c2Detalhe(c).replace('<div class="c2-det">', `<div class="c2-det${j === i ? " on" : ""}"${j === i ? "" : ' aria-hidden="true"'}>`)).join("")}</div></div></section>`;
@@ -12941,7 +13053,7 @@ class CoFinanceCard extends BaseV3 {
       <dl class="c2-dl">${dl.map(([a, v]) => `<div><dt>${a}</dt><dd>${v}</dd></div>`).join("")}<div class="forte tot"><dt>${totRot}</dt><dd>${b(x.pago ? x.total : falta)}</dd></div></dl>
       ${ex ? `<div class="c2-porque"><b>Por que o boleto veio maior</b><span>Da fatura anterior (${b(ex.anterior)}${ex.anterior_vence ? `, venceu ${dm(ex.anterior_vence)}` : ""}) foram pagos ${b(ex.pago)}${ex.pagos.length === 1 && ex.pagos[0].data ? ` em ${dm(ex.pagos[0].data)}` : ""}${ex.atraso_dias ? `, ${ex.atraso_dias} ${ex.atraso_dias === 1 ? "dia" : "dias"} depois do vencimento` : ""}. Ficaram <b>${b(ex.sobra)}</b>, que voltaram neste boleto${ex.encargos_total ? ` com <b>${b(ex.encargos_total)}</b> de encargos` : ""}.
         Conta: ${b(ex.sobra)}${ex.encargos_total ? ` + ${b(ex.encargos_total)}` : ""} + ${b(ex.compras)} (lançamentos do mês) = <b>${b(ex.total)}</b>.</span></div>` : ""}
-      <button class="c2-abrir" data-a="f-conta" data-k="${this._e(x.id)}">Abrir fatura ›</button></div>`;
+      <div class="cf-detb">${x.pago ? "" : `<button class="cf-bt prim" data-a="f-pagar" data-k="${this._e(x.id)}">Paguei</button>`}<button class="cf-bt" data-a="f-conta" data-k="${this._e(x.id)}">Abrir fatura</button></div></div>`;
   }
 
   // ---------------------------------------------------------------- Calendário (parte 4)
@@ -12958,7 +13070,7 @@ class CoFinanceCard extends BaseV3 {
       const ps = Object.entries(porDia[k] || {}).sort((a, c) => c[1] - a[1]).map(([q]) => q);  // quem gastou mais no dia vem primeiro
       cel.push(`<button class="c2-dia${fut ? " fut" : ""}${k === hoje ? " hoje" : ""}${q > 50 ? " forte" : ""}${k === sel ? " sel" : ""}" style="--q:${q}%" data-a="v3-dia" data-k="${k}" ${fut ? "disabled" : ""}
         aria-label="${d}: ${v > 0.004 ? this._brl(v) : "sem compras"}${ps.length ? `, ${ps.join(", ")}` : ""}"><span class="c2-dcab"><span>${d}</span>${ps.length ? `<span class="c2-pp">${ps.map((p) => `<i style="background:${this._cor(p)}"></i>`).join("")}</span>` : ""}</span>
-        ${v > 0.004 ? `<small>${v.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</small>` : ""}</button>`);
+        ${v > 0.004 ? `<small><span class="cf-vl">${v.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span><span class="cf-vc">${v >= 999.5 ? `${(v / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} mil` : Math.round(v)}</span></small>` : ""}</button>`);
     }
     while (cel.length < 42) cel.push(`<span class="c2-vz"></span>`);  // sempre 6 semanas: a altura não muda de um mês para outro
     const ps = [...new Set(lst.map((l) => l.c.quem))].filter(Boolean);
@@ -12973,7 +13085,7 @@ class CoFinanceCard extends BaseV3 {
     const por = Object.entries(this._finSomaPor(lst, (l) => l.area)).filter(([, v]) => v > 0.004).sort((x, y) => y[1] - x[1]);
     if (!por.length) return "";
     const tot = por.reduce((s, [, v]) => s + v, 0), mx = por[0][1];
-    return `<section class="v3-card c2-onde"><div class="v3-hd"><h2>Para onde foi</h2><button class="v3-link" data-a="v3-menu" data-k="gastos">Todas as áreas ›</button></div>
+    return `<section class="v3-card c2-onde"><div class="v3-hd"><h2>Para onde foi</h2><button class="v3-link" data-a="v3-menu" data-k="gastos">Todas as áreas ›</button></div><span class="c2-d cf-ondes">com as contas fixas · ${this._brl(tot)}</span>
       ${por.slice(0, 6).map(([ar, v]) => { const c = this._finInfo(ar).cor; return `<button class="c2-ar" data-a="v3-area-ir" data-k="${this._e(ar)}"><span class="c2-arn"><i style="background:${c}"></i>${this._e(ar)}</span><span class="c2-arp">${Math.round(v / tot * 100)}%</span><b>${this._brl(v)}</b><i class="c2-arb"><u style="width:${(v / mx * 100).toFixed(1)}%;background:${c}"></u></i></button>`; }).join("")}
       ${por.length > 6 ? `<span class="c2-d">+ ${por.length - 6} ${por.length - 6 === 1 ? "área" : "áreas"} · ${this._brl(por.slice(6).reduce((s, [, v]) => s + v, 0))}</span>` : ""}</section>`;
   }
@@ -12991,17 +13103,39 @@ class CoFinanceCard extends BaseV3 {
     const porM = {};
     if (!pag) for (const l of this._finLinhas()) if (this._finDaPessoa(l)) { const m = String(l.c.emissao).slice(0, 7); (porM[m] ||= []).push(l); }
     const A = this._c2APagar(), fut = {};
-    for (const i of A.itens) { const m = i.x.vence.slice(0, 7); if (m > mesHoje) { const f = (fut[m] ||= { k: 0, c: 0 }); f[i.x.tipo === "fatura" ? "c" : "k"] += i.valor; } }
+    // um cartão escolhido (Word): só as faturas dele (Pagamentos) ou só as compras pagas com ele (Gastos); Todos = como antes
+    const F = this._fFin, ini = meses[0], idsMm = (F.cartoes || []).filter((k) => k.credito !== false && ((F.faturas || []).some((x) => x.cartao === k.id && x.vence.slice(0, 7) >= ini)
+      || A.itens.some((i) => i.x.cartao === k.id))).map((k) => k.id);
+    if (this._cfMmCart && !idsMm.includes(this._cfMmCart)) this._cfMmCart = null;
+    const kSel = this._cfMmCart, pessoa = this._fQuem !== "Todos" ? this._fQuem : null;
+    const doK = (i) => !kSel || (i.x.tipo === "fatura" && i.x.cartao === kSel);
+    for (const i of A.itens) { const m = i.x.vence.slice(0, 7); if (m > mesHoje && doK(i)) { const f = (fut[m] ||= { k: 0, c: 0 }); f[i.x.tipo === "fatura" ? "c" : "k"] += i.valor; } }
+    const soCartao = (m) => {
+      if (pag) {
+        let c = 0;
+        for (const x of F.faturas || []) if (x.cartao === kSel && x.pago && x.vence.startsWith(m)) c += this._c2ParteFat(x, pessoa) || 0;
+        if (!pessoa) for (const x of F.faturas || []) if (x.cartao === kSel) for (const a of x.antecipacoes_banco || x.antecipacoes || []) if (String(a.data || "").startsWith(m)) c += a.valor || 0;
+        return { k: 0, v: 0, c, total: c };
+      }
+      let c = 0;
+      for (const l of porM[m] || []) {
+        if (l.c.conta) continue;
+        const pgs = (l.c.pago_com || []).filter((pg) => pg.valor > 0), soma = pgs.reduce((s2, pg) => s2 + pg.valor, 0);
+        const meu = pgs.filter((pg) => pg.cartao_id === kSel).reduce((s2, pg) => s2 + pg.valor, 0);
+        if (soma > 0.004 && meu > 0.004) c += l.valor * meu / soma;
+      }
+      return { k: 0, v: 0, c, total: c };
+    };
     const dados = meses.map((m) => {
       if (m > mesHoje) return pag ? { m, a: (fut[m]?.k || 0) + (fut[m]?.c || 0), ak: fut[m]?.k || 0, ac: fut[m]?.c || 0 } : { m, vazio: true };
-      const o = pag ? this._c2Pagamentos([`${m}-01`, `${this._finSomaMes(m, 1)}-01`]) : this._c2Gastos(porM[m] || []);
+      const o = kSel ? soCartao(m) : pag ? this._c2Pagamentos([`${m}-01`, `${this._finSomaMes(m, 1)}-01`]) : this._c2Gastos(porM[m] || []);
       return { m, k: o.k, v: o.v, c: o.c + (o.s || 0), total: o.total, hoje: m === mesHoje };
     });
     const fech = dados.filter((d) => d.total != null && !d.hoje && d.total > 0.004), media = fech.length ? fech.reduce((s, d) => s + d.total, 0) / fech.length : 0;
-    const maior = Math.max(1, ...dados.map((d) => d.a ?? d.total ?? 0)), passo = maior > 20000 ? 10000 : 5000, topo = Math.ceil(maior * 1.12 / passo) * passo, y = (v) => (100 - v / topo * 100).toFixed(2);
+    const maior = Math.max(1, ...dados.map((d) => d.a ?? d.total ?? 0)), passo = maior > 20000 ? 10000 : maior > 6000 ? 5000 : maior > 2400 ? 1000 : 500, topo = Math.ceil(maior * 1.12 / passo) * passo, y = (v) => (100 - v / topo * 100).toFixed(2);
     const marcas = []; for (let v = 0; v <= topo; v += passo) marcas.push(v);
     const nm = (m) => C2_MESES[Number(m.slice(5, 7)) - 1].slice(0, 3), nmL = (m) => C2_MESES[Number(m.slice(5, 7)) - 1];
-    const eixo = marcas.map((v) => `<span class="c2-my" style="top:${y(v)}%">${v ? `${v / 1000} mil` : "0"}</span>`).join("");
+    const eixo = marcas.map((v) => `<span class="c2-my" style="top:${y(v)}%">${v ? `${(v / 1000).toLocaleString("pt-BR")} mil` : "0"}</span>`).join("");
     const grade = `<div class="c2-marea">${marcas.map((v) => `<i class="c2-mgl" style="top:${y(v)}%"></i>`).join("")}${media ? `<i class="c2-mmed" style="top:${y(media)}%"></i><span class="c2-mmedt" style="top:${y(media)}%">média ${mil(media)}</span>` : ""}</div>`;
     const pct = (v) => (v / topo * 100).toFixed(2);
     const barras = dados.map((d) => {
@@ -13019,7 +13153,8 @@ class CoFinanceCard extends BaseV3 {
     const troca = `<span class="c2-vis" role="group" aria-label="O que mostrar"><button data-a="c2-mm" data-k="g" aria-pressed="${!pag}">Gastos</button><button data-a="c2-mm" data-k="p" aria-pressed="${pag}">Pagamentos</button></span>`;
     const rodape = pag ? `pagamentos de ${nm(meses[0])}/${meses[0].slice(2, 4)} a ${nm(mesHoje)}/${mesHoje.slice(2, 4)} · já vai sair até ${nm(meses[14])}/${meses[14].slice(2, 4)}`
       : `gastos de ${nm(meses[0])}/${meses[0].slice(2, 4)} a ${nm(mesHoje)}/${mesHoje.slice(2, 4)} · parcelado conta inteiro no mês da compra`;
-    return `<section class="v3-card c2-mm"><div class="v3-hd"><h2>Mês a mês</h2>${troca}</div>
+    const nomeK = kSel ? this._finNomeCartao((F.cartoes || []).find((x) => x.id === kSel) || { id: kSel }) : "";
+    return `<section class="v3-card c2-mm"><div class="v3-hd"><h2>Mês a mês${kSel ? ` <span class="c2p-chipf">${this._e(nomeK)}<button data-a="cf-filtro-mm" data-k="" aria-label="Mostrar todos os cartões e as outras despesas">×</button></span>` : ""}</h2>${troca}</div>${this._cfChips(idsMm, kSel, "cf-filtro-mm", "Filtrar o gráfico por cartão")}
       <div class="c2-mrol"><div class="c2-mmg2"><div class="c2-meixo">${eixo}</div><div class="c2-mcols">${grade}${barras}</div></div></div>
       <div class="c2-mmpe"><div class="c2-mml">${tem("k") ? `<span><i style="background:var(--c2-contas)"></i>Contas fixas</span>` : ""}${tem("v") ? `<span><i style="background:var(--c2-vista)"></i>Pix/débito</span>` : ""}${tem("c") ? `<span><i style="background:var(--c2-cartao)"></i>${pag ? "Faturas" : "Cartão"}</span>` : ""}${media ? `<span><i class="med"></i>média dos meses fechados</span>` : ""}${pag && dados.some((d) => (d.a || 0) > 0.004) ? `<span><i class="a"></i>já vai sair</span>` : ""}<span><b class="c2-amb">valor em âmbar</b> = mais de 10% acima da média</span></div>
         <span class="c2-d c2-mmrod">${rodape}</span></div></section>`;
@@ -13054,7 +13189,26 @@ class CoFinanceCard extends BaseV3 {
 
   _render(...a) {
     if (this._hass) this._c2Voltar();
+    // foco: o redesenho troca os botões e o foco cairia no começo da página; volta ao mesmo botão, e ao fechar uma janela,
+    // ao botão que a abriu (teclado e leitor de tela não perdem o lugar)
+    const sr0 = this.shadowRoot, chave = (t) => [t.getAttribute("data-a"), t.getAttribute("data-k"), t.getAttribute("data-id"), String(t.className || "").split(" ")[0]];
+    if (sr0 && !this._cfFocoOuv) {
+      this._cfFocoOuv = true;
+      sr0.addEventListener("focusin", (ev) => { const t = ev.target; if (!t?.getAttribute || t.closest("dialog,.v3-pop") || !t.getAttribute("data-a")) return; this._cfFocoV = chave(t); });
+    }
+    const f0 = sr0?.activeElement, manter = f0?.getAttribute?.("data-a") && !f0.closest("dialog,.v3-pop") ? chave(f0) : null, tinhaJanela = !!this._cfJanela;
     const r = super._render(...a);
+    const agoraJanela = !!this.shadowRoot?.querySelector("dialog[open]"); this._cfJanela = agoraJanela;
+    const alvo = tinhaJanela && !agoraJanela ? this._cfFocoV : manter;
+    const focar = () => {
+      if (!alvo || this.shadowRoot.querySelector("dialog[open]") || this.shadowRoot.activeElement) return;
+      const [da, dk, di, dc] = alvo, E = (v) => (window.CSS?.escape ? CSS.escape(v) : v);
+      const el = [...this.shadowRoot.querySelectorAll(`[data-a="${E(da)}"]${dk != null ? `[data-k="${E(dk)}"]` : ""}${di != null ? `[data-id="${E(di)}"]` : ""}`)].filter((x) => x.getClientRects().length).sort((x, y) => (String(y.className).split(" ")[0] === dc) - (String(x.className).split(" ")[0] === dc))[0];  // o mesmo botão pode existir escondido (lista do celular)
+      const ativo = document.activeElement;
+      if (el && (!ativo || ativo === document.body || ativo === this)) el.focus({ preventScroll: true });
+    };
+    focar();
+    if (tinhaJanela && !agoraJanela) setTimeout(focar, 0);  // ao fechar a janela, o navegador devolve o foco ao botão antigo (que já saiu): espera ele terminar
     if (!this._c2Restaurado && this._c2Onde && this._fFin) {  // os dados chegaram: rola até onde estava (tenta até a página ter altura)
       this._c2Restaurado = true;
       const y = this._c2Onde.y || 0;
@@ -13063,6 +13217,7 @@ class CoFinanceCard extends BaseV3 {
       requestAnimationFrame(vai);
     }
     this._c2Ouvir();
+    this._cfTopoEnc();
     {  // popups (janelas) ficam no fim da página: nenhum bloco de baixo passa por cima delas ao rolar
       const app = this.shadowRoot?.querySelector(".v3-app");
       if (app) for (const pp of this.shadowRoot.querySelectorAll('.v3-pop[role="dialog"]')) if (pp.parentElement !== app) app.appendChild(pp);
@@ -13103,6 +13258,41 @@ class CoFinanceCard extends BaseV3 {
     return r;
   }
 
+  // topo (Proposta A): tema e atualizar saem da fileira de botões e vão para o menu ⋯; sobra lugar para o título.
+  // Atualizando, o ⋯ vira o ícone de atualizar girando.
+  _cfTopoMenu(h) {
+    const m = h.match(/<button class="v3-ib" data-a="v3-escuro"[^>]*>([\s\S]*?)<\/button>\s*<button class="v3-ib(?: v3-gira)?" data-a="recarregar"[^>]*>([\s\S]*?)<\/button>\s*/);
+    if (!m || !/\n {6}<\/div><\/div>/.test(h)) return h;
+    const esc = this._v3Escuro(), ab = !!this._cfOp;
+    const tres = '<svg class="v3-ic" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>';
+    const mais = `<div class="v-maisw cf-opw"><button class="v3-ib${this._carregando ? " v3-gira" : ""}" data-a="cf-op" aria-expanded="${ab}" aria-haspopup="menu" aria-label="${this._carregando ? "Atualizando" : "Mais opções"}" title="Mais opções">${this._carregando ? m[2] : tres}</button>${ab ? `<div class="v-menu cf-opm" role="menu">
+        <button role="menuitem" data-a="v3-escuro">${m[1]}<span><b>${esc ? "Tema claro" : "Tema escuro"}</b></span></button>
+        <button role="menuitem" data-a="recarregar">${m[2]}<span><b>Atualizar</b><small>busca os dados de novo</small></span></button></div>` : ""}</div>`;
+    return h.replace(m[0], "").replace(/\n {6}<\/div><\/div>/, (t) => `${mais}${t}`);
+  }
+
+  // celular deitado (tela baixa): rolando para baixo, o topo fica só com o título e os botões; rolando para cima, volta inteiro
+  _cfTopoEnc() {
+    const topo = this.shadowRoot?.querySelector(".v3-app.cel .v3-topo");
+    if (!topo) return;
+    topo.classList.toggle("cf-enc", !!this._cfEnc);
+    const rol = this._c2Rolar(this);
+    if (this._cfRolEl === rol) return;
+    if (this._cfRolEl) this._cfRolEl.removeEventListener("scroll", this._cfRolFn);
+    const pos = () => (rol === window ? window.scrollY : rol.scrollTop);
+    let ult = pos();
+    this._cfRolEl = rol;
+    this._cfRolFn = () => {
+      const y = pos(), baixa = (window.innerHeight || 999) <= 520;
+      if (Date.now() - (this._cfEncEm || 0) < 350) { ult = y; return; }  // o navegador acertou a rolagem por causa da troca de altura do topo: não é o dedo
+      let enc = this._cfEnc;
+      if (!baixa || y < 80) enc = false; else if (y > ult + 6) enc = true; else if (y < ult - 6) enc = false; else return;
+      ult = y;
+      if (enc !== !!this._cfEnc) { this._cfEnc = enc; this._cfEncEm = Date.now(); this.shadowRoot?.querySelector(".v3-topo")?.classList.toggle("cf-enc", enc); }
+    };
+    rol.addEventListener("scroll", this._cfRolFn, { passive: true });
+  }
+
   // quem rola a página (no HA é um elemento de dentro; no navegador solto, a janela)
   _c2Rolar(n) {
     for (let e = n; e; e = e.parentNode || e.host) {
@@ -13130,6 +13320,12 @@ class CoFinanceCard extends BaseV3 {
       clearTimeout(this._c2BuscaT);
       this._c2BuscaT = setTimeout(() => this._c2Buscar(), 220);
     }, true);
+    raiz.addEventListener("click", (ev) => {  // menu ⋯ aberto: tocar fora (onde não há botão) fecha
+      if (!this._cfOp) return;
+      const cam = ev.composedPath();
+      if (cam.some((e) => e.classList?.contains?.("cf-opw") || e.getAttribute?.("data-a"))) return;
+      this._cfOp = false; this._v3Parado = true; this._render();
+    });
     raiz.addEventListener("change", (ev) => {
       const s = ev.target.closest?.("[data-c2hor]");
       if (s) { this._c2AncorarVisivel(s); this._c2Hor = Number(s.value) || 30; this._c2Rg = {}; this._v3Parado = true; this._render(); }
@@ -13147,6 +13343,7 @@ class CoFinanceCard extends BaseV3 {
     raiz.addEventListener("wheel", trava, { passive: false });
     raiz.addEventListener("touchmove", trava, { passive: false });
     raiz.addEventListener("keydown", (ev) => {  // cartão do Por cartão (div com role=button): Enter e espaço também escolhem
+      if (ev.key === "Escape" && this._cfOp) { this._cfOp = false; this._v3Parado = true; this._render(); this.shadowRoot.querySelector("[data-a=cf-op]")?.focus(); return; }
       if (ev.key === "Escape" && this._c2ProdK) { this._c2ProdK = this._c2ProdD = null; this._c2PoeProd(); return; }
       if (ev.key === "Escape" && (this._c2PcPop || this._c2PMes || this._c2Det || this._c2ArPop)) { this._c2PcPop = false; this._c2PMes = null; this._c2Det = null; this._c2ArPop = null; this._v3Parado = true; this._render(); return; }
       const c = ev.target.closest?.(".c2p-cc[role=button],.c2p-mc[role=button]");
@@ -13204,10 +13401,14 @@ class CoFinanceCard extends BaseV3 {
     setTimeout(() => this._c2Guardar(), 300);
     // trocar de mês pelo Mês a mês, de cartão ou de vista: a tela fica onde estava (sem pular para cima)
     const acao = el?.getAttribute?.("data-a");
+    // menu ⋯ do topo (tema e atualizar): abre e fecha; qualquer outro toque fecha (e a ação dele segue)
+    if (acao === "cf-op") { this._cfOp = !this._cfOp; this._v2Mais = false; this._v3Parado = true; this._render(); return; }
+    if (this._cfOp) { this._cfOp = false; if (!acao) { this._v3Parado = true; this._render(); return; } }
+    if (acao === "cf-rg-tudo") { this._c2AncorarVisivel(el); this._cfRgTudo = !this._cfRgTudo; this._v3Parado = true; this._render(); return; }
     if (["v2-per-mes", "f-cart-sel", "v3-dia", "v3-dia-fechar"].includes(acao)) this._v3Parado = true;
     // trocar de mês (setas do topo, Mês a mês, calendário), de pessoa, de cartão ou de vista: o quadro que está na tela
     // fica no mesmo ponto, mesmo que os de cima mudem de altura — só o conteúdo dele muda
-    if (["f-mes", "f-quem", "v2-per-mes", "v2-per-anoint", "v2-per-tudo", "v3-dia", "v3-dia-fechar", "f-cart-sel", "c2-mm", "c2-vista"].includes(acao)) this._c2AncorarVisivel(el);
+    if (["f-mes", "f-quem", "v2-per-mes", "v2-per-anoint", "v2-per-tudo", "v3-dia", "v3-dia-fechar", "f-cart-sel", "c2-mm", "c2-vista", "cf-filtro-mm"].includes(acao)) this._c2AncorarVisivel(el);
     if (el?.getAttribute?.("data-a") === "c2-vista") {
       this._c2VistaMem = el.getAttribute("data-k");
       try { localStorage.setItem(`cf2-vista-${this._hass?.user?.id || "x"}`, this._c2VistaMem); } catch (e) { /* só a lembrança */ }
@@ -13218,6 +13419,40 @@ class CoFinanceCard extends BaseV3 {
     if (acao === "c2-hor") { this._c2HorP = Number(el.getAttribute("data-k")) || 30; this._v3Parado = true; this._render(); return; }
     if (acao === "c2-pcvis") { this._c2PcVis = el.getAttribute("data-k"); this._v3Parado = true; this._render(); return; }
     if (acao === "c2-pcsel") { const k = el.getAttribute("data-k") || null; this._c2PcSel = k; this._c2PcPop = !!k; this._v3Parado = true; this._render(); return; }
+    // botão + (Word): fatura do cartão em PDF (a mesma janela de ⚙ › Faturas do banco, já na importação) e conta da casa
+    // (A pagar › Contas da casa aberta, com os botões de ler PDF e de digitar/ajustar o valor do mês)
+    if (acao === "cf-mais-fat") { this._v2Mais = false; this._fConta = null; this._fSecao = null; this._fFat = { aba: "faturas", carregando: !this._fFatCache, dados: this._fFatCache, log: [] }; this._render(); this._finFatCarregar(); return; }
+    if (acao === "cf-mais-casa") {
+      this._v2Mais = false; this._aberta = null; this._v2Aba = "contas"; this._c2Abertos = { ...(this._c2Abertos || {}), casa: true }; this._render();
+      setTimeout(() => this.shadowRoot?.querySelector('[data-a="c2-rec"][data-k="casa"]')?.scrollIntoView({ block: "start", behavior: "smooth" }), 80);
+      return;
+    }
+    // valor de um mês da conta que se repete (aba Editar da conta)
+    if (acao === "cf-esc") {  // só marca a opção: sem redesenhar (o valor digitado fica)
+      this._cfEsc = el.value;
+      for (const l of el.closest(".cf-escs")?.querySelectorAll(".cf-esc") || []) l.classList.toggle("on", l.contains(el));
+      return;
+    }
+    if (acao === "cf-vm-salvar" || acao === "cf-vm-padrao") {
+      const box = el.closest(".cf-vm"), pad = acao === "cf-vm-padrao", esc = pad ? "padrao" : this._cfEsc || "mes";
+      const pedido = { acao: "conta_valor", id: el.getAttribute("data-k"), ref: el.getAttribute("data-r"), escopo: esc,
+        ...(pad ? {} : { valor: box?.querySelector("#cf-vm-v")?.value || "", valor_depois: box?.querySelector("#cf-vm-d")?.value || "" }) };
+      el.disabled = true;
+      this._api(pedido).then(async (r) => { this._aviso = r?.mensagem || null; this._fFin = await this._api({ acao: "financeiro" }); this._fLinhasDe = null; this._cfEsc = null; this._v2Vista = "resumo"; })
+        .catch((e) => { this._aviso = "⚠ " + (e.message || e); }).finally(() => this._render());
+      return;
+    }
+    if (acao === "cf-ass-ver") { this._cfAssIgn = !this._cfAssIgn; this._v3Parado = true; this._render(); return; }
+    if (acao === "cf-ass") {
+      const chave = el.getAttribute("data-k"), desc = el.getAttribute("data-d"), ignorar = el.getAttribute("data-ign") === "1", C = this._fFatCache;
+      if (C && ignorar) this._fFatCache = { ...C, assinaturas: (C.assinaturas || []).filter((a) => a.chave !== chave), assinaturas_ignoradas: [...(C.assinaturas_ignoradas || []), { chave, descricao: desc }] };  // na hora; o HA confirma
+      this._v3Parado = true; this._render();
+      this._api({ acao: "assinatura", chave, descricao: desc, ignorar }).then((r) => { this._aviso = r?.mensagem || null; return this._finFatCarregar(); })
+        .catch((e) => { this._aviso = "⚠ " + (e.message || e); this._fFatCache = C; this._render(); });
+      return;
+    }
+    if (acao === "cf-filtro-pc") { this._c2PcSel = el.getAttribute("data-k") || null; if (this._c2PcSel) this._c2PcVis = this._c2PcSel; this._c2PcPop = false; this._v3Parado = true; this._render(); return; }
+    if (acao === "cf-filtro-mm") { this._cfMmCart = el.getAttribute("data-k") || null; this._v3Parado = true; this._render(); return; }
     if (acao === "c2-pcfechar") { this._c2PcPop = false; this._v3Parado = true; this._render(); return; }  // o cartão continua escolhido: o gráfico fica nele
     if (acao === "c2-pmes") { this._c2PMes = el.getAttribute("data-k"); this._v3Parado = true; this._render(); return; }
     if (acao === "c2-pmes-fechar") { this._c2PMes = null; this._v3Parado = true; this._render(); return; }
@@ -13328,7 +13563,29 @@ class CoFinanceCard extends BaseV3 {
     .c2-rh{position:absolute;left:0;top:28px;transform:translateX(-50%);font-size:10.5px;font-weight:700}
     .c2-rh::after{content:"";position:absolute;left:50%;top:22px;width:10px;height:10px;margin-left:-5px;border-radius:50%;background:var(--v3-fg);box-shadow:0 0 0 3px var(--v3-card)}
     .c2-rm{position:absolute;top:42px;transform:translateX(-50%);display:grid;justify-items:center;gap:1px;padding:4px 6px;border:0;background:none;color:inherit;font:inherit;border-radius:10px;min-width:84px;opacity:.72;cursor:pointer;transition:opacity .15s,background .15s}
-    .c2-rm:hover,.c2-rm.on,.c2-rm.perto{opacity:1}.c2-rm.alt{top:auto;bottom:46px;display:flex;flex-direction:column-reverse;align-items:center}.c2-rm.so b,.c2-rm.so .c2-rd{display:none}.c2-rm.on{background:var(--v3-mut)}
+    .cf-assx{display:inline-grid;place-items:center;width:32px;height:32px;margin-left:4px;border:0;border-radius:8px;background:none;color:var(--v3-mut-fg);cursor:pointer;flex:none}
+.cf-assx svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.cf-assx:hover{background:var(--v3-mut);color:var(--v3-fg)}
+.cf-assx:focus-visible{outline:2px solid var(--v3-pri);outline-offset:1px}
+.cf-assdica{margin:2px 0 8px;font-size:12.5px;line-height:1.45;color:var(--v3-mut-fg)}.v3-app.cel .c2p-st.ok{display:none}.cf-assdica svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;vertical-align:-3px}
+.cf-assign{display:grid;gap:4px;margin-top:12px;padding:10px 12px;border-radius:12px;background:var(--v3-mut)}.cf-assil{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:13px}
+.fcarts{gap:0;border:1px solid var(--v3-borda);border-radius:12px;overflow:hidden;background:var(--v3-card)}
+.fcarts .fcart{display:block;width:100%;text-align:left;font:inherit;font-size:13.5px;line-height:1.4;color:var(--v3-fg);background:var(--v3-card);border:0;border-top:1px solid var(--v3-borda);border-radius:0;padding:11px 14px;min-height:44px;cursor:pointer}
+.fcarts .fcart:first-child{border-top:0}.fcarts .fcart:hover{background:var(--v3-mut)}.fcarts .fcart.on{background:var(--v3-mut);box-shadow:inset 3px 0 0 var(--v3-pri)}
+.fcarts .fcart.novo{color:var(--v3-pri);font-weight:600}.fcarts .fcart:focus-visible{outline:2px solid var(--v3-pri);outline-offset:-2px}
+.v-parte.cf-vm{display:grid;gap:12px;margin-top:22px}.cf-vm h3{margin:0;font-size:15px}.cf-vml{display:grid;gap:4px;font-size:12.5px;color:var(--v3-mut-fg)}
+.cf-vml input{font:inherit;font-size:16px;padding:10px 12px;border:1px solid var(--v3-borda);border-radius:10px;background:var(--v3-card);color:var(--v3-fg);font-variant-numeric:tabular-nums}
+.cf-escs{border:0;margin:0;padding:0;display:grid;gap:6px}.cf-escs legend{font-size:12.5px;color:var(--v3-mut-fg);margin-bottom:4px}
+.cf-esc{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1px solid var(--v3-borda);border-radius:12px;cursor:pointer}
+.cf-esc.on{border-color:var(--v3-fg);background:var(--v3-mut)}.cf-esc input{margin-top:3px;accent-color:var(--v3-fg)}.cf-esc span{display:grid;gap:2px}.cf-esc small{color:var(--v3-mut-fg);font-size:12px}
+.cf-vmb{display:flex;gap:8px;flex-wrap:wrap}.cf-vmn{margin:0;font-size:12px;color:var(--v3-mut-fg)}
+.cf-ajb{display:inline-block;padding:1px 8px;border-radius:999px;background:var(--v3-mut);font-size:12px;font-weight:600}
+.cf-chips{display:flex;gap:6px;overflow-x:auto;padding:2px 0 10px;scrollbar-width:thin;-webkit-overflow-scrolling:touch}
+.cf-chips button{flex:none;border:1px solid var(--v3-borda);background:none;color:var(--v3-mut-fg);font:inherit;font-size:12.5px;font-weight:600;padding:6px 12px;border-radius:999px;cursor:pointer;min-height:32px;white-space:nowrap}
+.cf-chips button:hover{color:var(--v3-fg);border-color:var(--v3-mut-fg)}.cf-chips button[aria-pressed="true"]{background:var(--v3-fg);border-color:var(--v3-fg);color:var(--v3-card)}
+.cf-chips button:focus-visible{outline:2px solid var(--v3-pri);outline-offset:2px}
+.c2-rm:hover,.c2-rm.on,.c2-rm.perto{opacity:1}.c2-rm.pago{opacity:.6}.c2-rm.pago:hover,.c2-rm.pago.on{opacity:.9}.c2-rm.venc{opacity:1}.c2-rm.venc .c2-rd{color:var(--v3-des);font-weight:700}
+.cf-rgd{position:absolute;top:64px;transform:translateX(-50%);font-style:normal;font-size:10px;color:var(--v3-mut-fg);opacity:.75;pointer-events:none}.cf-rgm .c2-rm{top:36px}.cf-rgm .c2-rm.alt{bottom:52px}
+.cf-rgv{position:absolute;left:50%;top:78px;transform:translateX(-50%);font-size:12.5px;color:var(--v3-mut-fg);white-space:nowrap}.c2-rm.alt{top:auto;bottom:46px;display:flex;flex-direction:column-reverse;align-items:center}.c2-rm.so b,.c2-rm.so .c2-rd{display:none}.c2-rm.on{background:var(--v3-mut)}
     .c2-ric{display:flex;gap:2px;height:22px;align-items:center}
     .c2-ric i,.c2-rleg i,.c2-rli i{display:inline-block;width:11px;height:11px;box-shadow:0 0 0 2px var(--v3-card);flex:none}
     .c2-ric i.f,.c2-rleg i.f,.c2-rli i.f{background:var(--c2-cartao);border-radius:3px}.c2-ric i.k,.c2-rleg i.k,.c2-rli i.k{background:var(--c2-contas);border-radius:50%}
@@ -13344,7 +13601,7 @@ class CoFinanceCard extends BaseV3 {
     .v3-app.cel .c2-duas{grid-template-columns:minmax(0,1fr) auto}.v3-app.cel .c2-r{grid-column:1/-1;margin-bottom:-6px}.v3-app.cel .c2-leg,.v3-app.cel .c2-dif{grid-column:1/-1}
     .v3-app.cel .c2-rtr{margin:0 26px 0 6px}.v3-app.cel .c2-rm b{font-size:11.5px}.v3-app.cel .c2-rm{min-width:60px}.v3-app.cel .c2-rq,.v3-app.cel .c2-rlv,.v3-app.cel .c2-rla{display:none}.v3-app.cel .c2-rli{grid-template-columns:minmax(0,1fr) auto}
     .c2-cc,.c2-cal,.c2-heroi,.c2-mm{isolation:isolate}  /* os cartões e os dias sobem na frente só dentro do quadro: nunca por cima da barra de cima */
-    .c2-res{display:grid;gap:14px}.c2-res>*{margin:0!important}.c2-lin{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:14px;align-items:stretch}.c2-quem{display:flex;gap:12px;font-size:12px;color:var(--v3-mut-fg)}.c2-quem span{display:inline-flex;align-items:center;gap:5px}.c2-quem i{width:8px;height:8px;border-radius:50%}.c2-lin>*{margin:0!important}
+    .c2-res{display:grid;gap:14px}.c2-res>*{margin:0!important}.c2-lin{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:14px;align-items:start}.c2-quem{display:flex;gap:12px;font-size:12px;color:var(--v3-mut-fg)}.c2-quem span{display:inline-flex;align-items:center;gap:5px}.c2-quem i{width:8px;height:8px;border-radius:50%}.c2-lin>*{margin:0!important}
     .c2-cch{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
     .c2-vis{display:inline-flex;background:var(--v3-mut);border-radius:999px;padding:3px;gap:2px}
     .c2-vis button{border:0;background:none;color:var(--v3-mut-fg);font:inherit;font-size:12px;padding:4px 10px;border-radius:999px;min-height:30px;cursor:pointer}
@@ -13376,7 +13633,7 @@ class CoFinanceCard extends BaseV3 {
     .c2-dia{position:relative;height:54px;border:0;border-radius:8px;padding:4px 6px;display:flex;flex-direction:column;justify-content:space-between;text-align:left;font:inherit;font-size:11.5px;color:var(--v3-fg);
       background:color-mix(in oklch,var(--v3-pri) var(--q,0%),var(--v3-mut));cursor:pointer;min-width:0;transition:transform .16s ease,box-shadow .16s ease}
     .c2-dia.forte{color:var(--v3-pri-fg)}.c2-dia.hoje{box-shadow:inset 0 0 0 2px var(--v3-fg)}
-    .c2-dia.fut{background:none;box-shadow:inset 0 0 0 1px var(--c2-linha);color:var(--v3-mut-fg);cursor:default}
+    .c2-dia.fut{background:none;box-shadow:none;color:var(--v3-mut-fg);opacity:.7;cursor:default}
     .c2-dia:not(.fut):hover,.c2-dia:not(.fut):focus-visible,.c2-dia.sel{transform:translateY(-2px) scale(1.06);z-index:2;outline:none;box-shadow:0 10px 20px -10px oklch(0% 0 0/.45),0 0 0 2px var(--v3-card),0 0 0 3.5px var(--v3-pri)}
     .c2-dcab{display:flex;justify-content:space-between;align-items:flex-start;gap:4px;line-height:1;padding:0}.c2-dcab>span:first-child{font-weight:600;font-size:12px}
     .c2-pp{position:absolute;top:5px;right:5px;display:flex;flex-direction:column;gap:3px;align-items:center}.c2-pp i{display:block;width:7px;height:7px;border-radius:50%;flex:none}
@@ -13545,7 +13802,7 @@ class CoFinanceCard extends BaseV3 {
     .c2p-atr{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;padding:12px 16px;border-radius:14px;background:color-mix(in oklch,var(--v3-des) 12%,var(--v3-card));border:1px solid color-mix(in oklch,var(--v3-des) 30%,transparent)}
     .c2p-atr b{color:var(--v3-des)}.c2p-atrb{margin-left:auto;display:flex;gap:8px}
     .c2p-bt{border:1px solid var(--v3-borda);border-radius:999px;padding:6px 14px;min-height:34px;font:inherit;font-size:12.5px;font-weight:600;background:var(--v3-card);color:inherit;cursor:pointer}
-    .c2p-bt.pri{background:var(--v3-fg);color:var(--v3-bg);border-color:var(--v3-fg)}
+    .c2p-bt.pri{background:var(--v3-pri);color:var(--v3-pri-fg);border-color:var(--v3-pri)}
     .c2p-link{border:0;background:none;color:var(--v3-pri);font:inherit;font-size:12.5px;font-weight:600;cursor:pointer}
     .c2p-tot{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:24px;align-items:stretch}.c2p-tot>.c2p-totl{display:flex!important;flex-direction:column;justify-content:space-between;gap:8px;padding:12px 0}.c2p-totl>.c2-ebl{align-items:flex-start;height:17px}.c2p-totl>.c2-ebl .c2-hor{margin-top:-3px!important}.v3-app.cel .c2p-tot>.c2p-totl{padding:0;gap:4px}.c2p-barra .c2-fina{margin-top:0}.c2p-barra .c2-leg{margin-top:4px}.v3-app.cel .c2p-barra{margin-top:8px}.c2p-totl .c2-v{font-size:26px;line-height:1}.c2p-totl{display:grid!important;gap:4px;align-content:start;min-width:0}.c2p-totl .c2-leg{grid-column:auto;margin-top:4px}
     .v3-app.cel .c2p-tot{grid-template-columns:minmax(0,1fr)}
@@ -13646,7 +13903,137 @@ class CoFinanceCard extends BaseV3 {
     .fpk .c2-sl{margin-left:8px}.c2-slf{text-align:center;margin-top:10px}.c2-slf .c2-sl.ab,.c2-slf .c2-sl.mut{background:var(--v3-mut);color:var(--v3-mut-fg)}.c2-slf+.c2-antes{margin-top:6px}
     .v3-ped-num{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px;color:var(--v3-mut-fg);margin:-4px 0 10px}.v3-ped-num b{color:var(--v3-fg);font-family:Sora,Manrope,sans-serif;font-variant-numeric:tabular-nums;letter-spacing:.01em}
     .c2-datas{margin:4px 0 14px;display:grid}.c2-datas>div{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:7px 0;border-bottom:1px solid var(--c2-linha);font-size:13.5px}
-    .c2-datas dt{color:var(--v3-mut-fg)}.c2-datas dd{margin:0;text-align:right;display:flex;align-items:center;gap:8px;justify-content:flex-end;flex-wrap:wrap}.c2-pnum{font-family:Sora,Manrope,sans-serif;font-variant-numeric:tabular-nums}`;
+    .c2-datas dt{color:var(--v3-mut-fg)}.c2-datas dd{margin:0;text-align:right;display:flex;align-items:center;gap:8px;justify-content:flex-end;flex-wrap:wrap}.c2-pnum{font-family:Sora,Manrope,sans-serif;font-variant-numeric:tabular-nums}
+    /* ===== Proposta A (aprovada 14/12): layout, distill, typeset, quieter ===== */
+    /* letra: nada abaixo de 12 px no Resumo, no topo e na barra; rótulos mais calmos; títulos dos quadros um passo acima */
+    .c2-eb{font-size:12px;letter-spacing:.05em}
+    .c2-tend,.c2-alerta,.c2-okt,.c2-selo,.c2-sl,.c2-rd,.c2-rq,.c2-rh,.c2-rleg,.c2-tres .c2-leg,.c2-esc,.c2-semana span,.c2-mmc small,.c2-my,.c2-mmv,.c2-antk small,.c2-daba small,.v3-lado-pe small,.v3-abas button{font-size:12px}
+    .c2-hor{font-size:12px;padding:3px 6px}.cf-rgd,.c2-mmedt{font-size:12px}
+    .c2-res .v3-hd h2{font-size:16px;letter-spacing:-.005em}
+    .c2-res{gap:16px}
+    /* barra lateral: as pessoas já estão no filtro de cima */
+    .v3-lado-pe>span{display:none}
+    /* topo: menu ⋯ (tema e atualizar); no toque, alvos de 44 px */
+    /* computador: título, filtros e botões numa linha só (como no protótipo) */
+    .v3-app:not(.cel) .v3-topo{display:flex;flex-wrap:wrap;align-items:center;column-gap:16px;row-gap:8px}.v3-app:not(.cel) .v3-tit{display:contents}.v3-app:not(.cel) .v3-filtros{order:1}.v3-app:not(.cel) .v3-acoes{order:2;margin-left:auto}
+    .cf-opm{min-width:220px}.cf-opm small{display:block;font-size:12px;color:var(--v3-mut-fg);font-weight:400}
+    .v3-app.cel .v3-ib{min-width:44px;height:44px}.v3-app.cel .v3-seg>button{min-height:38px}
+    /* celular deitado: rolando para baixo, o topo fica só com o título e os botões */
+    @media (max-height:520px){.v3-app.cel .v3-topo.cf-enc .v3-abas,.v3-app.cel .v3-topo.cf-enc .v3-filtros{display:none}.v3-app.cel .v3-topo.cf-enc{padding-top:6px;padding-bottom:6px}}
+    /* faixa de cima: Detalhes no canto (largo); no estreito, Gastos e Pagamentos lado a lado e o A pagar embaixo */
+    .c2-heroi{position:relative;container:cfh/inline-size}
+    .c2-tres>div>.c2-eb,.c2-tres>div>.c2-ebl{min-height:28px;display:flex;align-items:center}.c2-tres>div>.c2-ebl{flex-wrap:wrap;row-gap:2px}
+    .c2-heroi.recolhido .c2-rg{margin-top:18px}
+    @container cfh (min-width:900px){
+      .c2-heroi .c2-exp{position:absolute;top:16px;right:18px;margin:0;min-height:32px}
+      .c2-heroi .c2-tres>div:last-child>.c2-ebl{justify-content:flex-start;gap:8px;padding-right:84px}
+      .c2-heroi.recolhido .c2-rg{margin-top:20px}
+    }
+    @container cfh (min-width:640px) and (max-width:899px){
+      .v3-app .c2-heroi .c2-tres{grid-template-columns:repeat(3,minmax(0,1fr));gap:0}
+      .v3-app .c2-heroi .c2-tres>div{padding:0 18px;border-top:0;border-left:1px solid var(--c2-linha)}
+      .v3-app .c2-heroi .c2-tres>div:first-child{padding-left:0;border-left:0}
+    }
+    @container cfh (max-width:639px){
+      .v3-app .c2-heroi .c2-tres{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 16px}
+      .v3-app .c2-heroi .c2-tres>div{padding:0;border:0}
+      .v3-app .c2-heroi .c2-tres>div:nth-child(3){grid-column:1/-1;margin-top:14px;padding-top:14px;border-top:1px solid var(--c2-linha)}
+      .v3-app .c2-heroi .c2-v{font-size:20px}.v3-app .c2-heroi .c2-tres>div:nth-child(3) .c2-v{font-size:24px}
+      .c2-heroi .c2-vbtn{flex-wrap:wrap;row-gap:4px}.c2-heroi .c2-vbtn .c2-tend{margin-left:0}
+      /* régua do mês: só as marcas; embaixo, a lista do que falta pagar */
+      .cf-rgm .c2-rtr{height:44px}.cf-rgm .c2-rli0{top:21px}.cf-rgm .c2-rt{top:17px}
+      .cf-rgm .c2-rm,.cf-rgm .c2-rm.alt{top:11px;bottom:auto;padding:0 3px;min-width:0;display:grid;flex-direction:initial}
+      .cf-rgm .c2-rm b,.cf-rgm .c2-rm .c2-rd,.cf-rgm .cf-rgd{display:none}
+      .cf-rgm .c2-rh{top:-6px}.cf-rgm .cf-rgv{top:28px}
+      .cf-rgm .cf-rgl{display:grid}
+      .cf-rgm .c2-rleg span:nth-child(n+3){display:none}
+    }
+    .cf-rgl{display:none}
+    .cf-rgi{display:grid;grid-template-columns:42px 10px minmax(0,1fr) auto;gap:10px;align-items:center;min-height:44px;padding:0;border:0;border-top:1px solid var(--c2-linha);background:none;font:inherit;font-size:13.5px;color:inherit;text-align:left;width:100%}
+    button.cf-rgi{cursor:pointer}.cf-rgi:first-child{border-top:0}.cf-rgi.pago{opacity:.65}
+    .cf-rgid{font-size:12.5px;font-weight:600;color:var(--v3-mut-fg);font-variant-numeric:tabular-nums}.cf-rgi.venc .cf-rgid,.cf-rgi.venc small{color:var(--v3-des)}
+    .cf-rgi i{width:10px;height:10px}.cf-rgi i.f{background:var(--c2-cartao);border-radius:3px}.cf-rgi i.k{background:var(--c2-contas);border-radius:50%}
+    .cf-rgin{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.cf-rgin small{color:var(--v3-mut-fg);font-size:12px}
+    .cf-rgi b{font-variant-numeric:tabular-nums;white-space:nowrap}
+    .cf-rgmais{justify-self:start;border:0;background:none;color:var(--v3-pri);font:inherit;font-size:13px;font-weight:600;min-height:44px;padding:0;cursor:pointer}
+    .cf-rgmais:focus-visible,button.cf-rgi:focus-visible{outline:2px solid var(--v3-pri);outline-offset:2px;border-radius:6px}
+    .cf-rgok{font-size:13px;color:var(--v3-mut-fg);padding:10px 0}
+    /* cartões: a pilha encosta à esquerda, o extrato ao lado alinhado pelo alto; ‹ • • › nas duas vistas; o selo
+       embaixo do cartão saiu (o extrato ao lado diz o mesmo) */
+    .c2-cc{container:cfc/inline-size}
+    .c2-cc>.v3-hd{flex-wrap:wrap;row-gap:10px}
+    .c2-slf{display:none}
+    .cf-cartw{display:grid;gap:12px;min-width:0;width:100%;justify-items:center}.cf-cartw>.c2-cart{justify-self:stretch;max-width:380px;margin:0 auto}
+    .c2-seta{width:44px;height:44px}
+    .c2-pts i{width:7px;height:7px}.c2-pts i.on{width:20px;border-radius:4px;background:var(--v3-pri)}
+    @container cfc (min-width:640px){
+      .v3-app .c2-cc .c2-ccx{grid-template-columns:minmax(260px,1.15fr) minmax(300px,1fr);gap:clamp(24px,4cqi,48px);align-items:start}
+      .c2-cc .cf-cartw>.c2-cart{max-width:480px}.c2-cc .c2-dets{max-width:520px;width:100%;justify-self:end}
+      .c2-cc .c2-palco:not(:has(.c2-cf>.fcface.vert)){height:270px;--passo:190px}.c2-cc .c2-palco .c2-cf:not(:has(>.fcface.vert)){width:min(380px,74%)}
+      .c2-cc .c2-dets>.c2-det{align-self:start}
+    }
+    @container cfc (max-width:639px){
+      .c2-cc .c2-cch{flex:1 1 100%;justify-content:space-between}
+      .c2-cc .cf-bt{flex:1 1 0}
+    }
+    .cf-detb{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
+    .cf-bt{min-height:44px;padding:0 20px;border-radius:999px;border:1px solid var(--v3-borda);background:var(--v3-card);color:var(--v3-fg);font:inherit;font-size:13.5px;font-weight:600;cursor:pointer}
+    .cf-bt.prim{background:var(--v3-pri);border-color:var(--v3-pri);color:var(--v3-pri-fg)}
+    .cf-bt:hover{background:var(--v3-mut)}.cf-bt.prim:hover{background:var(--v3-pri);filter:brightness(1.08)}
+    .cf-bt:focus-visible{outline:2px solid var(--v3-pri);outline-offset:2px}
+    /* crítica 14/12: barra de configuração numa linha só no celular; "vs normal" ao lado da tendência; Para onde foi diz o
+       que conta; A pagar no celular: nome inteiro em cima, valor e Paguei embaixo */
+    .c2-tend small{font:inherit;font-weight:500;opacity:.85;margin-left:4px}
+    .c2-ebl:has(>.c2-tend){justify-content:flex-start;gap:8px}.c2-ebl>.c2-tend{margin-left:0}  /* o selo fica ao lado do rótulo: os três valores seguem alinhados */
+    .cf-ondes{display:block;margin:-6px 0 10px}
+    /* harden 14/12: valores grandes, falha de atualização, nomes longos e telas de 320 px */
+    @container cfh (max-width:639px){.v3-app .c2-heroi .c2-tres.longo{grid-template-columns:minmax(0,1fr)}}
+    @container cfh (min-width:640px) and (max-width:899px){.c2-heroi .c2-tres.longo .c2-v{font-size:24px}}
+    .c2a-tot{flex-wrap:wrap;row-gap:4px}.c2a-tot>.c2-tend{margin-left:0}
+    .v3-falha{display:flex;align-items:center;justify-content:space-between;gap:8px 12px;flex-wrap:wrap;background:var(--v3-av-soft);color:var(--v3-av-forte);border-radius:12px;padding:6px 6px 6px 14px;margin:0 0 12px;font-size:13.5px}
+    .v3-falha small{display:block;font-size:12px;opacity:.85}.v3-falha .v3-bt{flex:none;min-height:36px}
+    @media (max-width:359px){.v3-app.cel .v3-tit h1{font-size:18px}.v3-app.cel .v3-acoes{gap:4px}}
+    /* itens 4 e 5 da crítica + menores (14/12) */
+    .cf-medfora{transform:none;top:0!important;color:var(--v3-mut-fg)}
+    .cf-legb{display:flex;flex-wrap:wrap;justify-content:center;gap:4px 14px;margin-top:10px;font-size:12px;color:var(--v3-mut-fg)}
+    .cf-legb span{display:inline-flex;align-items:center;gap:5px}.cf-legb i{width:10px;height:4px;border-radius:2px}
+    @container cfh (max-width:639px){.cf-rgm .c2-rh{top:-12px}.cf-rgm .c2-rh::after{top:28px}.cf-rgm .c2-rtr{margin-top:6px}}  /* o texto "hoje" sobe; a bolinha fica na linha */
+    .v3-it-ic{background:none;width:24px;height:32px;opacity:.65}.v3-it-ic .v3-ic{width:16px;height:16px}.v3-it:hover .v3-it-ic,.v3-it.sel .v3-it-ic{background:none;opacity:1}
+    .v3-it-ic.g{background:var(--v3-mut);width:44px;height:44px;opacity:1}
+    /* Configuração (telas antigas dentro do painel): caixas, horários e campos com o visual do painel */
+    .v-velho input[type=checkbox]{appearance:none;-webkit-appearance:none;width:20px;height:20px;margin:0;flex:none;border:1.5px solid var(--v3-mut-fg);border-radius:6px;background:var(--v3-card);display:inline-grid;place-content:center;cursor:pointer;vertical-align:middle}
+    .v-velho input[type=checkbox]::after{content:"";width:9px;height:5px;border:2px solid transparent;border-top:0;border-right:0;transform:translateY(-1px) rotate(-45deg)}
+    .v-velho input[type=checkbox]:checked{background:var(--v3-pri);border-color:var(--v3-pri)}.v-velho input[type=checkbox]:checked::after{border-color:var(--v3-pri-fg)}
+    .v-velho input[type=checkbox]:focus-visible{outline:2px solid var(--v3-pri);outline-offset:2px}
+    .v-velho .fhoras{display:flex;flex-wrap:wrap;gap:6px}
+    .v-velho .fhoras .chk{position:relative;min-width:52px;min-height:38px;justify-content:center;padding:0 10px;border:1px solid var(--v3-borda);border-radius:999px;background:var(--v3-card);font-size:13px;font-weight:600;cursor:pointer;font-variant-numeric:tabular-nums}
+    .v-velho .fhoras .chk input{position:absolute;inset:0;width:100%;height:100%;opacity:0;margin:0;cursor:pointer}
+    .v-velho .fhoras .chk:has(input:checked){background:var(--v3-pri);border-color:var(--v3-pri);color:var(--v3-pri-fg)}
+    .v-velho .fhoras .chk:has(input:focus-visible){outline:2px solid var(--v3-pri);outline-offset:2px}
+    .v-velho select{appearance:none;-webkit-appearance:none;min-height:44px;border-radius:10px;padding:0 34px 0 12px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5' fill='none' stroke='%23888' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 12px center}
+    .v-velho input[type=text],.v-velho input[type=number],.v-velho input[type=date],.v-velho input[type=search]{min-height:44px;border-radius:10px;padding:0 12px}
+    .v-velho select:focus-visible,.v-velho input:not([type=checkbox]):focus-visible{outline:2px solid var(--v3-pri);outline-offset:1px}
+    @container cfh (max-width:639px){.c2-heroi .c2-tres:not(.longo):has(.c2-ebl>.c2-tend)>div:not(:last-child)>:is(.c2-eb,.c2-ebl){min-height:48px;align-items:flex-start;align-content:flex-start}}
+    .v3-app.cel .v3-cfg{flex-wrap:nowrap;gap:10px;padding:4px 4px 4px 12px;font-size:13px}
+    .v3-app.cel .v3-cfg>span{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .v3-app.cel .v3-cfg-p{display:none}.v3-app.cel .v3-cfg-b{flex:0 0 40px}.v3-app.cel .v3-cfg .v3-link{flex:none}
+    .c2p-vlista{container:cfp/inline-size}
+    @container cfp (max-width:520px){
+      .c2p-vlista .c2p-vl{grid-template-columns:46px minmax(0,1fr);row-gap:6px}
+      .c2p-vlista .c2p-va{grid-column:2;justify-content:space-between}
+    }
+    /* calendário: mais baixo no computador; no celular, valor curto e letra de 12 px; destaque do dia mais discreto */
+    .c2-dia,.c2-vz{height:46px}
+    .c2-dia:not(.fut):hover,.c2-dia:not(.fut):focus-visible,.c2-dia.sel{transform:translateY(-1px) scale(1.03)}
+    .cf-vc{display:none}
+    @media (max-width:600px){.cf-vl{display:none}.cf-vc{display:inline}}
+    .v3-app.cel .c2-dia small{font-size:12px}
+    /* Mês a mês no celular: valores de 12 px (o gráfico fica um pouco mais largo e rola), chips com a borda esmaecida */
+    .v3-app.cel .c2-mmv{font-size:12px!important}.v3-app.cel .c2-my{font-size:12px}.v3-app.cel .c2-mmg2{grid-template-columns:44px minmax(0,1fr)}
+    @media (max-width:600px){.v3-app.cel .c2-mmg2{min-width:780px}}
+    .v3-app.cel .cf-chips{-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 32px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 32px),transparent);padding-right:32px}
+    .v3-app.cel .cf-chips button{min-height:40px}
+    `;
   }
 }
 
