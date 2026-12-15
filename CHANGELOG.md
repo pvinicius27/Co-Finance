@@ -2,6 +2,9 @@
 
 Cada versão sai como **Release** no GitHub. O HACS mostra o número da versão (1.0.0, 1.0.1…) e deixa escolher qual instalar: veja [Atualizar ou voltar de versão](README.md#atualizar-ou-voltar-de-versão).
 
+## 1.1.2
+- **Avisos no Android:** tocar no aviso do CoFinance agora abre a tela do CoFinance (o endereço de ⚙ › Avisos no telefone › Endereço do painel). Antes o Android abria a tela principal do Home Assistant; no iPhone já funcionava. Não precisa mudar nada na configuração.
+
 ## 1.1.1
 - **Pagamento pelo telefone no Android:** o CoFinance passa a reconhecer o celular pelo aparelho do Home Assistant. Antes, quando o app dava nomes diferentes ao sensor **Última notificação** e ao celular de aviso (por exemplo `sensor.z_fold_zfold_last_notification` e `notify.mobile_app_zfold`), o aviso chegava, mas a compra era ignorada sem avisar.
 - **Samsung Wallet:** a loja vem do texto do aviso ("PADARIA R$ 45,90") e o nome do cartão, do título. Antes o nome do cartão aparecia no lugar da loja.

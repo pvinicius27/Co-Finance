@@ -43,9 +43,14 @@ def _com_celular(db: dict[str, Any]):
     return [(x, a) for x in db.get("pessoas") or [] if (a := cfg_pessoa(x))["celular"]]
 
 
+def _abrir(endereco: str) -> dict[str, Any]:
+    """Tocar no aviso abre o endereço: "url" é o campo do iPhone e "clickAction" o do Android (cada app ignora o do outro)."""
+    return {"url": endereco, "clickAction": endereco}
+
+
 def _link(db: dict[str, Any], extra: str = "") -> dict[str, Any]:
     painel = cfg_casa(db)["painel"]
-    return {"url": f"{painel}{extra}"} if painel else {}
+    return _abrir(f"{painel}{extra}") if painel else {}
 
 
 def _aviso(x: dict[str, Any], a: dict[str, Any], titulo: str, mensagem: str, dados: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -98,7 +103,7 @@ def avisar(p: dict[str, Any]) -> dict[str, Any]:
     if tipo == "compra":
         st = str(p.get("status") or "erro")
         if st == "pedido_print":  # Mercado Livre: só quem comprou (sem celular, quem recebe todas), com o botão do app
-            dados = {"tag": f"compras-print-{p.get('pedido') or ''}", "url": MINHAS_COMPRAS_ML,
+            dados = {"tag": f"compras-print-{p.get('pedido') or ''}", **_abrir(MINHAS_COMPRAS_ML),
                      "actions": [{"action": "URI", "title": "Abrir Minhas compras", "uri": MINHAS_COMPRAS_ML}]}
             return {"ok": True, "status": "avisar", "avisar": [_aviso(x, a, TITULOS[st], msg, dados) for x, a in para_km(db, quem)]}
         titulo = p.get("titulo") if st == "consulta" and p.get("titulo") else TITULOS.get(st, "⚠ Compra não registrada")
