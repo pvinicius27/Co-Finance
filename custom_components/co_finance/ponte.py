@@ -175,9 +175,11 @@ class Ponte:
         pg = _pagamento(titulo, texto, str(at.get("package") or ""))
         if not pg:
             return
-        celular = ent[len("sensor."):-len("_last_notification")]
+        nomes = self._nomes_celular(ent)
         pessoas = (await self.rodar({"acao": "pagamento_telefones"})).get("pessoas") or []
-        quem = next((x["quem"] for x in pessoas if str(x.get("celular") or "").removeprefix("notify.mobile_app_") == celular), None)
+        quem = next((x["quem"] for x in pessoas if str(x.get("celular") or "").removeprefix("notify.mobile_app_") in nomes), None)
+        if not quem:
+            _LOG.warning("CoFinance: aviso de pagamento em %s, mas nenhuma pessoa tem esse celular com o pagamento pelo telefone ligado", ent)
         if not quem:
             return
         agora = time.monotonic()
@@ -189,6 +191,24 @@ class Ponte:
         await self.avisar(tipo="applepay" if r.get("status") == "applepay" else "compra", status=r.get("status"), titulo=r.get("titulo", ""),
                           mensagem=r.get("mensagem", ""), quem=r.get("quem") or quem, id=r.get("id", ""))
         self.diario(f"Pagamento pelo telefone (Android): {r.get('mensagem', '')}")
+
+    def _nomes_celular(self, ent: str) -> set[str]:
+        """Os nomes que o celular do sensor pode ter no serviço de aviso (notify.mobile_app_<nome>). O app do Android
+        nem sempre dá o mesmo nome aos dois (sensor.z_fold_zfold_last_notification × notify.mobile_app_zfold): vale o
+        nome do sensor e o do aparelho no HA (o que o app registrou e os nomes do aparelho)."""
+        nomes = {ent[len("sensor."):-len("_last_notification")]}
+        try:
+            from homeassistant.helpers import device_registry as dr, entity_registry as er
+            from homeassistant.util import slugify
+            reg = er.async_get(self.hass).async_get(ent)
+            if reg and reg.config_entry_id and (entrada := self.hass.config_entries.async_get_entry(reg.config_entry_id)):
+                if entrada.domain == "mobile_app" and entrada.data.get("device_name"):
+                    nomes.add(slugify(entrada.data["device_name"]))
+            if reg and reg.device_id and (ap := dr.async_get(self.hass).async_get(reg.device_id)):
+                nomes |= {slugify(n) for n in (ap.name, ap.name_by_user) if n}
+        except Exception:  # noqa: BLE001 - sem o registro, fica o nome do sensor (como antes)
+            _LOG.debug("CoFinance: não deu para ler o aparelho de %s", ent, exc_info=True)
+        return nomes
 
     # ---------------------------------------------------------------- respostas às notificações
     async def acao_notificacao(self, ev: Event) -> None:
@@ -239,7 +259,9 @@ def _parece_pedido(remetente: str, assunto: str, corpo: str) -> bool:
 _VALOR = re.compile(r"R\$\s?(\d{1,3}(?:\.\d{3})*,\d{2}|\d+,\d{2})")
 _COMPRA = re.compile(r"(?i)\b(compra|pagamento|pago|paga|aprovad|transa[cç][aã]o|d[eé]bito|cr[eé]dito)")
 _NAO = re.compile(r"(?i)\b(recebe|recebid|pix recebido|transfer[eê]ncia recebida|estorn|reembols|cashback|fatura|boleto|limite|negad|recusad|n[aã]o aprovad)")
-_LOJA = re.compile(r"(?i)\b(?:em|no|na|para)\s+([^\n]{2,40}?)(?=\s+(?:com|no|na|para|pelo|pela)\s+(?:o\s+|seu\s+)?(?:cart|final|visa|master|elo)|\s+(?:às|as|em)\s+\d|[.,;!\n]|$)")
+_LOJA = re.compile(r"(?i)\b(?:em|no|na|para)\s+([^\n]{2,40}?)(?=\s+(?:com|no|na|para|pelo|pela)\s+(?:o\s+|seu\s+)?(?:cart|final|visa|master|elo)|\s+(?:às|as|em)\s+\d|\s+(?:no\s+)?dia\s+\d|[.,;!\n]|$)")
+_CARTAO_TXT = re.compile(r"(?i)\b(?:no|na)\s+(?:seu|sua)\s+cart[aã]o\s+([^.\n,;!]{2,40}?)\s*(?=[.,;!\n]|$)")
+_CARTEIRA_NOME = re.compile(r"(?i)^(samsung|google)\s*(wallet|pay|carteira)$")
 _FINAL = re.compile(r"(?i)(?:final|••••|\*{2,4}|x{2,4})\s*(\d{4})")
 
 
@@ -247,7 +269,8 @@ _CARTEIRAS = ("com.google.android.apps.walletnfcrel", "com.samsung.android.spay"
 
 
 def _pagamento(titulo: str, texto: str, pacote: str = "") -> dict | None:
-    """Aviso de pagamento → {valor, loja, cartao}. Google Wallet/Samsung Wallet: o título é a loja e o texto traz o valor;
+    """Aviso de pagamento → {valor, loja, cartao}. Google Wallet: o título é a loja e o texto traz o valor;
+    Samsung Wallet: o título é o cartão e o texto é "LOJA R$ valor";
     banco: "Compra aprovada… R$ 45,90 em PADARIA… final 1234". Pix recebido, estorno, fatura, compra negada: não é pagamento."""
     tudo = f"{titulo}\n{texto}"
     m = _VALOR.search(tudo)
@@ -256,9 +279,18 @@ def _pagamento(titulo: str, texto: str, pacote: str = "") -> dict | None:
     valor = float(m[1].replace(".", "").replace(",", "."))
     if valor <= 0:
         return None
-    loja = ""
-    lm = _LOJA.search(texto[m.end() - len(titulo) - 1:] if m.start() > len(titulo) else texto) or _LOJA.search(texto)
-    if lm and not _VALOR.search(lm[1]):
+    loja, cartao_nome = "", ""
+    pos = m.start() - len(titulo) - 1  # onde o valor começa no texto (negativo: o valor está no título)
+    if pacote in _CARTEIRAS and pos > 0:
+        antes = texto[:pos].strip(" -:•·\n")
+        if antes and len(antes) <= 60 and not _COMPRA.search(antes) and not _VALOR.search(antes):
+            loja = antes  # Samsung Wallet: "PADARIA R$ 45,90", com o nome do cartão no título
+            if titulo.strip() and not _CARTEIRA_NOME.match(titulo.strip()) and not _COMPRA.search(titulo):
+                cartao_nome = titulo.strip()
+    lm = None if loja else _LOJA.search(texto[m.end() - len(titulo) - 1:] if m.start() > len(titulo) else texto) or _LOJA.search(texto)
+    if loja:
+        pass
+    elif lm and not _VALOR.search(lm[1]):
         loja = lm[1].strip(" -:")
     elif pacote in _CARTEIRAS and titulo and not _COMPRA.search(titulo) and not _VALOR.search(titulo):  # carteira: o título é o comerciante
         loja = titulo.strip()
@@ -266,5 +298,8 @@ def _pagamento(titulo: str, texto: str, pacote: str = "") -> dict | None:
         return None
     if pacote not in _CARTEIRAS and not _COMPRA.search(tudo):  # fora da carteira, só com "compra", "pagamento"…
         return None
+    if not cartao_nome and (ct := _CARTAO_TXT.search(texto)):
+        cartao_nome = ct[1].strip()
     f = _FINAL.search(tudo)
-    return {"valor": round(valor, 2), "loja": loja[:60], "cartao": f"final {f[1]}" if f else ""}
+    cartao = " ".join(x for x in (cartao_nome[:40], f"final {f[1]}" if f else "") if x)
+    return {"valor": round(valor, 2), "loja": loja[:60], "cartao": cartao}

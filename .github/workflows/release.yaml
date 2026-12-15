@@ -31,7 +31,7 @@ jobs:
           for t in $(git tag -l 'v*' --sort=v:refname); do
             if gh release view "$t" >/dev/null 2>&1; then continue; fi
             v="${t#v}"
-            awk -v v="$v" '/^## /{p=($2==v); next} p' CHANGELOG.md > notas.md
+            awk -v v="$v" '{sub(/\r$/,"")} /^## /{p=($2==v); next} p' CHANGELOG.md > notas.md
             [ -s notas.md ] || echo "CoFinance $v" > notas.md
             if [ "$t" = "$mais_nova" ]; then ultima="--latest"; else ultima="--latest=false"; fi
             gh release create "$t" --title "$v" --notes-file notas.md --verify-tag $ultima
