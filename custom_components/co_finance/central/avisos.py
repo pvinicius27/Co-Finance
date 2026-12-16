@@ -12,7 +12,7 @@ from .base import Falha, fmt_brl, nome_loja, norm_txt
 from .pagamentos import valor_efetivo
 from .veiculo import litros, precisa_km
 from .cartao_aviso import acoes_cartao, casar_applepay_agora
-from .dados import apelidos_de, file_lock, load_db, load_db_ro, save_db
+from .dados import apelidos_de, compradores, file_lock, load_db, load_db_ro, save_db
 
 COMPRAS = ("todas", "novas_e_minhas", "minhas", "nenhuma")  # que compras a pessoa recebe no celular
 PADRAO_PESSOA = {"celular": "", "compras": "nenhuma", "applepay": False, "contas": False}
@@ -139,6 +139,19 @@ def avisar(p: dict[str, Any]) -> dict[str, Any]:
                  "tag": f"compras-cartao-{c['id']}" if c else f"compras-{p.get('id')}", "actions": acoes}
         out = [_aviso(x, a, str(p.get("titulo") or "💳 Pagamento pelo telefone"), (f"{quem}: " if quem and quem != x["nome"] else "") + msg, dados)
                for x, a in para_applepay(db, quem)]
+    elif tipo == "quem_comprou":  # cartão compartilhado sem aviso da carteira: os nomes viram botões no aviso
+        ap = next((y for y in db.get("applepay") or [] if y["id"] == p.get("id")), None)
+        pessoas = [n for n in p.get("pessoas") or [] if n in compradores()]
+        if ap and pessoas:
+            dados = {**_link(db, f"?compras_abrir={ap['compra']}" if ap.get("compra") else "?compras=avisos"), "tag": f"compras-quem-{ap['id']}",
+                     "actions": [{"action": f"COMPRAS_QUEM|{ap['id']}|{n}", "title": n} for n in pessoas[:3]]}
+            texto = f"{msg} Quem comprou? Segure o aviso e escolha." if msg else "Quem comprou? Segure o aviso e escolha."
+            out = [_aviso(x, a, "🛒 Quem comprou?", texto, dados) for x, a in _com_celular(db) if x["nome"] in pessoas]
+    elif tipo == "quem_resp":  # respondeu: a pergunta sai de todos os celulares do cartão
+        out = [{"servico": a["celular"], "pessoa": x["nome"], "titulo": "", "mensagem": "clear_notification", "dados": {"tag": f"compras-quem-{p.get('id')}"}}
+               for x, a in _com_celular(db) if x["nome"] in (p.get("pessoas") or []) or x["nome"] == quem]
+        if not p.get("ok"):
+            out += [_aviso(x, a, "⚠ Quem comprou", msg) for x, a in _com_celular(db) if x["nome"] == quem]
     elif tipo == "applepay_resp":
         ok, lancar = bool(p.get("ok")), p.get("decisao") == "lancar"
         titulo = "🛒 Compra lançada" if lancar and ok else "🧾 Com cupom" if ok else "⚠ Pagamento pelo telefone"

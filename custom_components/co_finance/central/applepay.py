@@ -150,6 +150,10 @@ def _ap_um(db: dict[str, Any], p: dict[str, Any]) -> tuple[dict[str, Any], bool]
     q = norm_txt(str(p.get("quem") or ""))  # "ana", "ANA PAULA"… → o nome do cadastro (sem achar: a 1ª pessoa)
     quem = next((x for x in compradores() if q[:3] and norm_txt(x)[:3] == q[:3]), (compradores() or [None])[0])
     nome_cartao = re.sub(r"\s+", " ", str(p.get("cartao") or "")).strip()[:60]
+    try:  # compra parcelada no aviso do banco ("em 5x"): entra com as parcelas (só vale no crédito)
+        parcelas = max(1, min(24, int(p.get("parcelas") or 1)))
+    except (TypeError, ValueError):
+        parcelas = 1
     lst = db.setdefault("applepay", [])
     agora = datetime.now()
     quando = _quando(p.get("quando"))
@@ -165,6 +169,8 @@ def _ap_um(db: dict[str, Any], p: dict[str, Any]) -> tuple[dict[str, Any], bool]
             return x, False  # o Atalhos às vezes dispara duas vezes: mesma compra em 10 min = a mesma (já lançada ou não)
     x = {"id": f"ap{agora:%Y%m%d%H%M%S%f}", "em": quando.isoformat() if quando else now_iso(), "valor": valor, "loja": loja,
          "cartao_nome": nome_cartao, "cartao": _cartao_carteira(db, nome_cartao, quem), "quem": quem, "status": "pendente"}
+    if parcelas > 1:
+        x["parcelas"] = parcelas
     if quando:
         x["quando"] = quando.isoformat()   # hora da compra no iPhone (é a que vale em "em")
         x["recebido_em"] = now_iso()
@@ -172,6 +178,47 @@ def _ap_um(db: dict[str, Any], p: dict[str, Any]) -> tuple[dict[str, Any], bool]
             x["atrasada"] = True           # não tinha subido na hora (sem rede): veio na fila
     lst.append(x)
     return x, True
+
+
+def pagamento_cartao(p: dict[str, Any]) -> dict[str, Any]:
+    """Só lê. Aviso de pagamento no Android: {cartao (o nome do aviso), quem (dono do celular)} → o cartão do cadastro e
+    quem pode ter comprado: compartilhado (o mesmo cartão no celular de mais de uma pessoa, ⚙ › Cartões), dono (quem
+    fica com a compra se ninguém responder) e unico (o cartão é usado por uma pessoa só: é ela)."""
+    from .cartoes import usam_hoje
+    db = load_db_ro()
+    nome = str(p.get("cartao") or "").strip()
+    kid = _cartao_carteira(db, nome, p.get("quem")) if nome else None
+    k = _cartao(db, kid) if kid else None
+    if not k:
+        return {"ok": True, "status": "pagamento_cartao", "cartao": None, "compartilhado": [], "dono": None, "unico": None}
+    comp = [x for x in k.get("compartilhado") or [] if x in compradores()]
+    comp = comp if len(comp) >= 2 else []
+    uh = usam_hoje(k)
+    dono = k.get("dono") if not comp or k.get("dono") in comp else comp[0]
+    return {"ok": True, "status": "pagamento_cartao", "cartao": kid, "compartilhado": comp, "dono": dono,
+            "unico": uh[0] if len(uh) == 1 and not comp else None}
+
+
+def compra_quem(p: dict[str, Any]) -> dict[str, Any]:
+    """"Quem comprou?" respondido no aviso: {id (do pagamento pelo telefone), quem}. A compra que ele lançou passa para
+    essa pessoa (pela edição normal da compra). Devolve as pessoas do cartão (para tirar a pergunta dos celulares)."""
+    from .lista import editar
+    quem = str(p.get("quem") or "")
+    if quem not in compradores():
+        raise Falha("Quem comprou? Essa pessoa não está no cadastro.")
+    with file_lock():
+        db = load_db()
+        x = next((y for y in db.get("applepay") or [] if y["id"] == p.get("id")), None)
+        if not x:
+            raise Falha("Esse pagamento não está mais na lista.")
+        k = _cartao(db, x["cartao"]) if x.get("cartao") else None
+        pessoas = [y for y in (k or {}).get("compartilhado") or [] if y in compradores()]
+        antes, x["quem"] = x["quem"], quem
+        save_db(db)
+    if x.get("compra") and antes != quem:
+        editar({"id": x["compra"], "quem": quem})
+    return {"ok": True, "status": "compra_quem", "id": x["id"], "compra": x.get("compra"), "quem": quem, "pessoas": pessoas,
+            "mensagem": f"{fmt_brl(x['valor'])} em {x['loja']}: {quem} comprou."}
 
 
 def applepay(p: dict[str, Any]) -> dict[str, Any]:
@@ -308,7 +355,7 @@ def _lancar_ap(aid: str, item: str = "") -> dict[str, Any]:
     r = manual({"quem": x["quem"], "loja": nome_loja, "valor": x["valor"], "data": x["em"][:10],
                 "forma": "Crédito" if suposta else forma_do_cartao(k_ap) if k_ap  # crédito e débito: crédito suposto
                 else "Benefício" if re.search(r"\b(ALELO|VR|TICKET|PLUXEE|SODEXO|FLASH|CAJU|SWILE)\b", norm_txt(x.get("cartao_nome") or "")) else "",
-                "cartao": x.get("cartao") or "", "parcelas": 1,
+                "cartao": x.get("cartao") or "", "parcelas": x.get("parcelas") or 1,
                 "categoria": cat, "subcategoria": sub, "item": item, "observacao": f"Pelo telefone{(' · ' + x['cartao_nome']) if x.get('cartao_nome') else ''}"})
     x["compra"] = r["id"]
     if x.get("cartao") and not forma_do_cartao(_cartao(load_db_ro(), x["cartao"])):  # o cartão da Carteira fica de sugestão

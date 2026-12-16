@@ -550,6 +550,15 @@ def cartao(p: dict[str, Any]) -> dict[str, Any]:
                 k["visual"] = vis
             else:
                 k.pop("visual", None)
+        if "compartilhado" in p:  # o mesmo cartão (mesmo número) no celular de mais de uma pessoa: o aviso do banco chega em todos
+            cp = [x for x in compradores() if x in (p.get("compartilhado") or [])]
+            if len(cp) == 1 or (p.get("compartilhar") and len(cp) < 2):
+                raise Falha("Mesmo cartão no celular de mais de uma pessoa: marque pelo menos duas pessoas.")
+            if cp:
+                k["compartilhado"] = cp
+                usam = [x for x in compradores() if x in usam or x in cp]
+            else:
+                k.pop("compartilhado", None)
         k.update({"nome": nome, "bandeira": band, "dono": dono, "usam": usam, "fecha": fecha, "vence": vence,
                   "no_fechamento": "atual" if p.get("no_fechamento") == "atual" else "proxima",
                   "credito": tipo in ("credito", "ambos"), "debito": tipo in ("debito", "ambos", "prepago"), "ativo": bool(p.get("ativo", True))})

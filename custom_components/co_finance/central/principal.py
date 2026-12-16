@@ -18,7 +18,7 @@ from .avisos import atalho_codigo, avisar, bem_salvar, config_atalho, config_avi
 from .lancamento import manual
 from .veiculo import km
 from .pedidos import pedido_decidir, pedido_email, pedidos_caixa, pedidos_config, pedidos_importar, pedidos_importar_desfazer
-from .applepay import applepay, applepay_decidir
+from .applepay import applepay, applepay_decidir, compra_quem, pagamento_cartao
 from .contas_agua import agua, agua_apagar, agua_ler
 from .marco import marco
 from .energia import luz, luz_apagar, luz_ler
@@ -38,7 +38,7 @@ ACOES = {"completar_codigos": completar_codigos, "completar_bandeiras": completa
          "produtos": produtos, "fraldas": fraldas, "produto": produto, "vincular": vincular, "desvincular": desvincular, "visao": visao, "painel": painel, "itens": itens,
          "regras": regras, "regra": regra, "arvore": arvore,
          "financeiro": financeiro, "pagar": pagar, "lembretes": lembretes, "cartao": cartao, "final_cartao": final_cartao, "pessoa": pessoa, "conta_casa": conta_casa, "conta_mes": conta_mes,
-         "applepay": applepay, "applepay_decidir": applepay_decidir, "cartao_aviso": cartao_aviso, "agua": agua, "agua_ler": agua_ler, "agua_apagar": agua_apagar, "luz": luz, "luz_ler": luz_ler, "luz_apagar": luz_apagar, "mudanca": mudanca, "parcial_ok": parcial_ok,
+         "applepay": applepay, "applepay_decidir": applepay_decidir, "pagamento_cartao": pagamento_cartao, "compra_quem": compra_quem, "cartao_aviso": cartao_aviso, "agua": agua, "agua_ler": agua_ler, "agua_apagar": agua_apagar, "luz": luz, "luz_ler": luz_ler, "luz_apagar": luz_apagar, "mudanca": mudanca, "parcial_ok": parcial_ok,
          "fatura_ler": fatura_ler, "faturas_banco": faturas_banco, "assinatura": assinatura, "conta_valor": conta_valor, "fatura_apagar": fatura_apagar, "faturas_apagar_cartao": faturas_apagar_cartao, "antecipacao": antecipacao, "marco": marco,
          "financiamento": financiamento, "financiamento_ler": financiamento_ler, "financiamento_simular": financiamento_simular,
          "financiamento_pago": financiamento_pago, "financiamento_ajustar": financiamento_ajustar, "financiamento_apagar": financiamento_apagar,

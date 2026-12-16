@@ -2,6 +2,16 @@
 
 Cada versão sai como **Release** no GitHub. O HACS mostra o número da versão (1.0.0, 1.0.1…) e deixa escolher qual instalar: veja [Atualizar ou voltar de versão](README.md#atualizar-ou-voltar-de-versão).
 
+## 1.1.3
+- **Mesmo cartão no celular de mais de uma pessoa:** opção nova em ⚙ › Cartões, para o cartão (o mesmo número) que mais de uma pessoa da casa tem no celular. O aviso do banco chega nos celulares de todas; o CoFinance descobre quem comprou assim:
+  - pagou aproximando o celular: a Samsung Wallet ou o Google Wallet avisa só no celular de quem pagou, e isso decide (o CoFinance espera até 1 minuto por esse aviso);
+  - sem esse aviso (compra pela internet, cartão de plástico): a compra entra no nome do titular e chega a pergunta **Quem comprou?** nos celulares marcados. Segure o aviso e escolha o nome; a pergunta sai dos outros celulares. Sem resposta, fica com o titular.
+  - No Android aparecem até 3 nomes no aviso.
+- **Uma compra só:** o mesmo valor avisado por mais de um celular em poucos minutos (o banco em cada celular, ou o banco e a carteira juntos) vira uma compra só.
+- **Cartão de uma pessoa só:** a compra fica com essa pessoa, mesmo quando o aviso do banco chega no celular de outra.
+- **Compra parcelada:** o aviso "R$ 129,24 em 5x em LOJA" entra em 5 parcelas (antes entrava à vista), e a loja não leva mais o "5x em" junto. Na fatura, as parcelas casam com essa compra.
+- **Avisos do Itaú:** o nome do cartão também é lido quando o aviso diz "no cartão …" (sem "seu").
+
 ## 1.1.2
 - **Avisos no Android:** tocar no aviso do CoFinance agora abre a tela do CoFinance (o endereço de ⚙ › Avisos no telefone › Endereço do painel). Antes o Android abria a tela principal do Home Assistant; no iPhone já funcionava. Não precisa mudar nada na configuração.
 

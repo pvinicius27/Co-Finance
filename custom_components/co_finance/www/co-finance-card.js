@@ -1966,6 +1966,9 @@ function instalarFinancas(Classe) {
       <div class="fs fkc-sec">De quem e quando vence</div>
       <label>Titular<select id="kc-dono">${op(pessoas, k.dono)}</select></label>
       <div><div class="fs">Quem usa (adicional entra na mesma fatura)</div><div class="fkc-usam">${pessoas.map((p) => `<label class="chk"><input type="checkbox" data-kc-usa="${this._e(p)}" ${(k.usam || []).includes(p) ? "checked" : ""}> ${this._e(p)}</label>`).join("")}</div></div>
+      ${pessoas.length > 1 ? `<div class="fkc-comp"><label class="chk"><input type="checkbox" id="kc-comp" ${(k.compartilhado || []).length > 1 ? "checked" : ""}> Mesmo cartão no celular de mais de uma pessoa</label>
+        <div class="fkc-comp-p"><div class="fs">Quem tem esse cartão no celular? O aviso do banco chega em todos: o CoFinance espera o aviso da carteira (Samsung Wallet, Google Wallet) e, sem ele, pergunta no celular quem comprou.</div>
+        <div class="fkc-usam">${pessoas.map((p) => `<label class="chk"><input type="checkbox" data-kc-comp="${this._e(p)}" ${(k.compartilhado || []).includes(p) ? "checked" : ""}> ${this._e(p)}</label>`).join("")}</div></div></div>` : ""}
       <div class="duas" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr)"><label>Fecha no dia <small>(crédito)</small><input id="kc-fecha" type="number" inputmode="numeric" min="1" max="31" value="${k.fecha ?? ""}"></label>
         <label>Vence no dia <small>(crédito)</small><input id="kc-vence" type="number" inputmode="numeric" min="1" max="31" value="${k.vence ?? ""}"></label></div>
       <label>Compra feita no dia do fechamento<select id="kc-nf"><option value="proxima" ${k.no_fechamento !== "atual" ? "selected" : ""}>vai para a próxima fatura</option><option value="atual" ${k.no_fechamento === "atual" ? "selected" : ""}>entra na fatura que fecha</option></select></label>
@@ -2000,6 +2003,7 @@ function instalarFinancas(Classe) {
     const p = apagar ? { acao: "cartao", id, apagar: true, ...(tudo ? { tudo: true } : {}) } : {
       acao: "cartao", id, nome: g("kc-nome")?.value || "", apelido: g("kc-apelido")?.value || "", categoria: g("kc-cat")?.value || "", bandeira: g("kc-band")?.value, dono: g("kc-dono")?.value,
       usam: [...this.shadowRoot.querySelectorAll("[data-kc-usa]")].filter((x) => x.checked).map((x) => x.getAttribute("data-kc-usa")),
+      compartilhar: !!g("kc-comp")?.checked, compartilhado: g("kc-comp")?.checked ? [...this.shadowRoot.querySelectorAll("[data-kc-comp]")].filter((x) => x.checked).map((x) => x.getAttribute("data-kc-comp")) : [],
       fecha: g("kc-fecha")?.value || "", vence: g("kc-vence")?.value || "", no_fechamento: g("kc-nf")?.value,
       tipo: g("kc-tipo")?.value || "credito", beneficio_de: g("kc-benef")?.value || "", ativo: !!g("kc-ativo")?.checked, modelo: g("kc-modelo")?.value || "",
       emissor: g("kc-emissor")?.value || F_MODELOS[g("kc-modelo")?.value]?.[0] || "", banco: g("kc-ler")?.checked ? g("kc-emissor")?.value || "" : "",
@@ -2664,6 +2668,7 @@ function instalarFinancas(Classe) {
     button.fcart.inativo{opacity:.6}button.fcart.novo{color:var(--c-acc);font-weight:600}
     .fcartform{margin-top:10px;padding:12px;border:1px solid var(--c-linha);border-radius:12px;background:var(--c-fundo)}
     .fkc-usam{display:flex;gap:14px;flex-wrap:wrap;margin-top:4px}
+    .fkc-comp{display:grid;gap:6px}.fkc-comp:not(:has(#kc-comp:checked)) .fkc-comp-p{display:none}.fkc-comp-p{padding-left:28px;display:grid;gap:4px}
     .fimp{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:10px}.fimp .fs{flex:1 1 12em}
     .fkc-sec{font-weight:700;text-transform:uppercase;letter-spacing:.06em;margin-top:6px}.fkc-mais summary{cursor:pointer;color:var(--c-acc);font-size:13px;padding:6px 0}.fkc-mais[open]{display:grid;gap:10px}
     .fcfg-hd{display:grid;gap:2px;margin:4px 0 14px}.fcfg-hd h1{font-size:22px;margin:0}
@@ -9103,7 +9108,7 @@ registrarCartoes({ layouts: { nubankv: (p) => p.pecas(FICHAS_NUBANKV[p.k.modelo]
 const BaseNova = ComprasCard;  // mesmo arquivo
 // CARTOES: incluído acima (codigo/cartoes/)
 
-const V3_VERSION = "1.1.2";  // a versão da integração (rodapé)
+const V3_VERSION = "1.1.3";  // a versão da integração (rodapé)
 const V3_MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
 const V3_SEMANA = ["S", "T", "Q", "Q", "S", "S", "D"];  // começa na segunda
 const V3_ESCURO = "compras-v3:escuro";

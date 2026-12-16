@@ -7,6 +7,7 @@ import asyncio
 import logging
 import re
 import time
+import unicodedata
 from typing import Any, Callable
 
 from aiohttp import web
@@ -23,7 +24,9 @@ class Ponte:
         self._executar = executar
         self._trava = asyncio.Lock()  # um pedido por vez: o código da Central foi feito para rodar um de cada vez
         self._trava_imap = asyncio.Lock()  # um aviso de e-mail por vez (cada um revisa os últimos 10 da caixa)
-        self._vistos: dict[tuple[str, float], float] = {}  # pagamento pelo Android já tratado: (quem, valor) → quando (banco e carteira avisam juntos)
+        # pagamento pelo Android já tratado: valor → {t, esperando, ...}. O banco avisa em todos os celulares do cartão e a
+        # carteira avisa junto: o mesmo valor em poucos minutos é a mesma compra
+        self._recentes: list[dict[str, Any]] = []
 
     async def rodar(self, pedido: dict[str, Any]) -> dict[str, Any]:
         async with self._trava:
@@ -177,20 +180,61 @@ class Ponte:
             return
         nomes = self._nomes_celular(ent)
         pessoas = (await self.rodar({"acao": "pagamento_telefones"})).get("pessoas") or []
-        quem = next((x["quem"] for x in pessoas if str(x.get("celular") or "").removeprefix("notify.mobile_app_") in nomes), None)
-        if not quem:
+        dono_cel = next((x["quem"] for x in pessoas if str(x.get("celular") or "").removeprefix("notify.mobile_app_") in nomes), None)
+        if not dono_cel:
             _LOG.warning("CoFinance: aviso de pagamento em %s, mas nenhuma pessoa tem esse celular com o pagamento pelo telefone ligado", ent)
-        if not quem:
             return
+        carteira = str(at.get("package") or "") in _CARTEIRAS
         agora = time.monotonic()
-        self._vistos = {k: v for k, v in self._vistos.items() if agora - v < 300}
-        if (quem, pg["valor"]) in self._vistos:  # o banco e a carteira avisam a mesma compra
+        self._recentes = [v for v in self._recentes if agora - v["t"] < MESMA_COMPRA_S]
+        ja = next((v for v in self._recentes if _mesma_compra(v["pg"], pg)), None)
+        if ja:
+            if ja.get("esperando") and carteira:  # cartão compartilhado: a carteira avisa só no celular de quem pagou
+                ja["esperando"] = False
+                if ja.get("tarefa"):
+                    ja["tarefa"].cancel()
+                banco = ja["pg"]
+                await self._lancar({**banco, "loja": banco["loja"] or pg["loja"], "cartao": pg["cartao"] or banco["cartao"]}, dono_cel)
+            return  # a mesma compra já chegou (outro celular, ou a carteira e o banco juntos)
+        if carteira:  # Samsung Wallet / Google Wallet: quem aproximou o celular é quem comprou
+            self._recentes.append({"t": agora, "pg": pg})
+            await self._lancar(pg, dono_cel)
             return
-        self._vistos[(quem, pg["valor"])] = agora
-        r = await self.rodar({"acao": "applepay", "valor": f"{pg['valor']:.2f}".replace(".", ","), "loja": pg["loja"], "cartao": pg["cartao"], "quem": quem})
-        await self.avisar(tipo="applepay" if r.get("status") == "applepay" else "compra", status=r.get("status"), titulo=r.get("titulo", ""),
-                          mensagem=r.get("mensagem", ""), quem=r.get("quem") or quem, id=r.get("id", ""))
+        info = await self.rodar({"acao": "pagamento_cartao", "cartao": pg["cartao"], "quem": dono_cel})
+        comp = info.get("compartilhado") or []
+        if len(comp) >= 2:  # o mesmo cartão no celular de mais de uma pessoa: espera a carteira; sem ela, pergunta
+            ent_ = {"t": agora, "esperando": True, "pg": pg, "pessoas": comp, "dono": info.get("dono") or comp[0]}
+            self._recentes.append(ent_)
+            ent_["tarefa"] = self.hass.async_create_task(self._esperar_carteira(ent_))
+            return
+        self._recentes.append({"t": agora, "pg": pg})
+        await self._lancar(pg, info.get("unico") or dono_cel)  # cartão de uma pessoa só: é ela; senão, o dono do celular
+
+    async def _lancar(self, pg: dict[str, Any], quem: str, avisar: bool = True) -> dict[str, Any]:
+        r = await self.rodar({"acao": "applepay", "valor": f"{pg['valor']:.2f}".replace(".", ","), "loja": pg["loja"], "cartao": pg["cartao"],
+                              "parcelas": pg.get("parcelas") or 1, "quem": quem})
+        if avisar:
+            await self.avisar(tipo="applepay" if r.get("status") == "applepay" else "compra", status=r.get("status"), titulo=r.get("titulo", ""),
+                              mensagem=r.get("mensagem", ""), quem=r.get("quem") or quem, id=r.get("id", ""))
         self.diario(f"Pagamento pelo telefone (Android): {r.get('mensagem', '')}")
+        return r
+
+    async def _esperar_carteira(self, ent: dict[str, Any]) -> None:
+        """Cartão compartilhado: até ESPERA_CARTEIRA_S pelo aviso da carteira. Sem ele (compra online, cartão de plástico), a
+        compra entra no nome do dono do cartão e a pergunta "Quem comprou?" vai para os celulares de quem tem o cartão."""
+        try:
+            await asyncio.sleep(ESPERA_CARTEIRA_S)
+        except asyncio.CancelledError:
+            return
+        if not ent.get("esperando"):
+            return
+        ent["esperando"] = False
+        r = await self._lancar(ent["pg"], ent["dono"], avisar=False)
+        if r.get("status") == "applepay" and r.get("id"):
+            await self.avisar(tipo="quem_comprou", id=r["id"], pessoas=ent["pessoas"], mensagem=r.get("mensagem", ""), quem=ent["dono"])
+        else:
+            await self.avisar(tipo="compra", status=r.get("status"), titulo=r.get("titulo", ""), mensagem=r.get("mensagem", ""),
+                              quem=r.get("quem") or ent["dono"], id=r.get("id", ""))
 
     def _nomes_celular(self, ent: str) -> set[str]:
         """Os nomes que o celular do sensor pode ter no serviço de aviso (notify.mobile_app_<nome>). O app do Android
@@ -220,6 +264,14 @@ class Ponte:
                                   "item": str(ev.data.get("reply_text") or "")})
             await self.avisar(tipo="applepay_resp", decisao=decisao, ok=bool(r.get("ok")), mensagem=r.get("mensagem", ""), quem=r.get("quem", ""))
             self.diario(f"Apple Pay: {r.get('mensagem', '')}")
+        elif acao.startswith("COMPRAS_QUEM|"):  # "Quem comprou?" (cartão compartilhado): COMPRAS_QUEM|<pagamento>|<pessoa>
+            partes = (acao.split("|") + ["", ""])[:3]
+            r = await self.rodar({"acao": "compra_quem", "id": partes[1], "quem": partes[2]})
+            await self.avisar(tipo="quem_resp", id=partes[1], pessoas=r.get("pessoas") or [], ok=bool(r.get("ok")), mensagem=r.get("mensagem", ""),
+                              quem=partes[2])
+            if r.get("ok"):  # a pessoa que comprou recebe o aviso normal da compra (cartão, crédito ou débito, cupom)
+                await self.avisar(tipo="applepay", id=partes[1], titulo="💳 Pagamento pelo telefone", mensagem=r.get("mensagem", ""), quem=partes[2])
+            self.diario(f"Quem comprou: {r.get('mensagem', '')}")
         elif acao.startswith("COMPRAS_CARTAO|"):  # 💳 Como pagou?: COMPRAS_CARTAO|<compra>|<pagamento (-1 = criar)>|<cartão>|<forma C/D/A/P/$>
             partes = (acao.split("|") + [""] * 5)[:5]
             r = await self.rodar({"acao": "cartao_aviso", "id": partes[1], "pg": partes[2], "cartao": partes[3], "forma": partes[4]})
@@ -260,7 +312,10 @@ _VALOR = re.compile(r"R\$\s?(\d{1,3}(?:\.\d{3})*,\d{2}|\d+,\d{2})")
 _COMPRA = re.compile(r"(?i)\b(compra|pagamento|pago|paga|aprovad|transa[cç][aã]o|d[eé]bito|cr[eé]dito)")
 _NAO = re.compile(r"(?i)\b(recebe|recebid|pix recebido|transfer[eê]ncia recebida|estorn|reembols|cashback|fatura|boleto|limite|negad|recusad|n[aã]o aprovad)")
 _LOJA = re.compile(r"(?i)\b(?:em|no|na|para)\s+([^\n]{2,40}?)(?=\s+(?:com|no|na|para|pelo|pela)\s+(?:o\s+|seu\s+)?(?:cart|final|visa|master|elo)|\s+(?:às|as|em)\s+\d|\s+(?:no\s+)?dia\s+\d|[.,;!\n]|$)")
-_CARTAO_TXT = re.compile(r"(?i)\b(?:no|na)\s+(?:seu|sua)\s+cart[aã]o\s+([^.\n,;!]{2,40}?)\s*(?=[.,;!\n]|$)")
+_CARTAO_TXT = re.compile(r"(?i)\b(?:no|na)\s+(?:(?:seu|sua)\s+)?cart[aã]o\s+([^.\n,;!]{2,40}?)\s*(?=[.,;!\n]|$)")
+_PARCELAS = re.compile(r"(?i)\s*\bem\s+(\d{1,2})\s*(?:x|vezes)\b")  # "R$ 129,24 em 5x em LOJA"
+MESMA_COMPRA_S = 300  # o mesmo valor em 5 minutos, de qualquer celular, é a mesma compra
+ESPERA_CARTEIRA_S = 60  # cartão compartilhado: quanto esperar o aviso da carteira antes de perguntar quem comprou
 _CARTEIRA_NOME = re.compile(r"(?i)^(samsung|google)\s*(wallet|pay|carteira)$")
 _FINAL = re.compile(r"(?i)(?:final|••••|\*{2,4}|x{2,4})\s*(\d{4})")
 
@@ -268,10 +323,26 @@ _FINAL = re.compile(r"(?i)(?:final|••••|\*{2,4}|x{2,4})\s*(\d{4})")
 _CARTEIRAS = ("com.google.android.apps.walletnfcrel", "com.samsung.android.spay")  # Google Wallet, Samsung Wallet
 
 
+def _palavras_loja(loja: str) -> set[str]:
+    return {w for w in re.findall(r"[a-z0-9]{3,}", unicodedata.normalize("NFKD", loja.lower()).encode("ascii", "ignore").decode())}
+
+
+def _mesma_compra(a: dict[str, Any], b: dict[str, Any]) -> bool:
+    """O mesmo valor e a mesma loja (o banco e a carteira escrevem a loja um pouco diferente: basta uma palavra em comum;
+    loja em branco num dos avisos vale pelo valor)."""
+    if abs(a["valor"] - b["valor"]) >= 0.005:
+        return False
+    la, lb = _palavras_loja(a.get("loja") or ""), _palavras_loja(b.get("loja") or "")
+    return not la or not lb or bool(la & lb)
+
+
 def _pagamento(titulo: str, texto: str, pacote: str = "") -> dict | None:
     """Aviso de pagamento → {valor, loja, cartao}. Google Wallet: o título é a loja e o texto traz o valor;
     Samsung Wallet: o título é o cartão e o texto é "LOJA R$ valor";
     banco: "Compra aprovada… R$ 45,90 em PADARIA… final 1234". Pix recebido, estorno, fatura, compra negada: não é pagamento."""
+    pm = _PARCELAS.search(texto)
+    parcelas = int(pm[1]) if pm and 1 < int(pm[1]) <= 24 else 1
+    texto = _PARCELAS.sub("", texto, count=1) if pm else texto  # "em 5x" sai: a loja vem depois dele
     tudo = f"{titulo}\n{texto}"
     m = _VALOR.search(tudo)
     if not m or _NAO.search(tudo):
@@ -302,4 +373,4 @@ def _pagamento(titulo: str, texto: str, pacote: str = "") -> dict | None:
         cartao_nome = ct[1].strip()
     f = _FINAL.search(tudo)
     cartao = " ".join(x for x in (cartao_nome[:40], f"final {f[1]}" if f else "") if x)
-    return {"valor": round(valor, 2), "loja": loja[:60], "cartao": cartao}
+    return {"valor": round(valor, 2), "loja": loja[:60], "cartao": cartao, "parcelas": parcelas}
