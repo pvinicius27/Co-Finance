@@ -1554,7 +1554,7 @@ function instalarFinancas(Classe) {
 
   P._finSistemaDe = function (nome) {
     const a = ((this._dados?.pessoas || []).find((x) => x.nome === nome) || {}).aviso || {};
-    return { sis: a.sistema || this._finSistemaSugerido(a.celular), certo: !!a.sistema };
+    return { sis: a.sistema || (a.celular ? this._finSistemaSugerido(a.celular) || "ios" : ""), certo: !!a.sistema };
   };
 
   // ⚙ › Endereço para os celulares: quem já configurou o celular (o passo a passo fica em ⚙ › Pessoas › 📱 Celular)
@@ -1563,7 +1563,7 @@ function instalarFinancas(Classe) {
     if (!pessoas.length) return "";
     const lin = (n) => {
       const av = ((this._dados?.pessoas || []).find((x) => x.nome === n) || {}).aviso || {}, { sis, certo } = this._finSistemaDe(n);
-      const st = !sis ? "falta escolher o sistema" : !certo ? `${sis === "ios" ? "iOS" : "Android"} (sugerido) · confirme o sistema`
+      const st = !sis ? "celular desligado (sem sistema escolhido)" : !certo ? `${sis === "ios" ? "iOS" : "Android"} (sugerido) · confirme o sistema`
         : sis === "ios" ? "iOS" : av.android ? "Android · atalho ligado ✓" : "Android · falta o link do atalho (opcional)";
       return `<li><b>${this._e(n)}</b> · ${st}</li>`;
     };
@@ -1883,12 +1883,14 @@ function instalarFinancas(Classe) {
   // sistema › aparelho › montar o botão CoFinance (com o link no fim, no Android) › pagamento pelo telefone › o que recebe
   P._finPesAvisos = function (x) {
     const a = { celular: "", compras: "nenhuma", applepay: false, contas: false, ...(x.aviso || {}) };
-    const cels = this._finCelulares(a.celular), nome = this._finCelNome, sug = this._finSistemaSugerido(a.celular), sis = a.sistema || sug;
+    const cels = this._finCelulares(a.celular), nome = this._finCelNome, sug = this._finSistemaSugerido(a.celular);
+    const sis = a.sistema || (a.celular ? sug || "ios" : "");  // "— escolha —" salvo = celular desligado (sem aparelho)
     const nm = x?.nome || "";
     return `<fieldset class="fkc-sec2"><legend>📱 Celular${nm ? ` de ${this._e(nm)}` : ""}</legend>
-      <label>1. Sistema do celular <small>${sug && !a.sistema ? `(sugerido pelo aparelho: ${sug === "ios" ? "iOS" : "Android"}; confira e salve)` : ""}</small><select id="kp-sis">
+      <label>1. Sistema do celular <small>${!a.sistema && a.celular ? (sug ? `(sugerido pelo aparelho: ${sug === "ios" ? "iOS" : "Android"}; confira e salve)` : "(confira e salve)") : "(sem sistema, o celular desta pessoa fica desligado)"}</small><select id="kp-sis">
         <option value="" ${sis ? "" : "selected"}>— escolha —</option><option value="ios" ${sis === "ios" ? "selected" : ""}>iOS (iPhone)</option><option value="android" ${sis === "android" ? "selected" : ""}>Android</option></select></label>
-      <span class="fs fkp-sem">Escolha o sistema para ver o passo a passo do celular.</span>
+      <span class="fs fkp-sem">Sem sistema escolhido, o celular desta pessoa fica desligado: sem avisos, sem pagamento pelo telefone e sem lembretes. Escolha iOS ou Android para configurar.</span>
+      <div class="fkp-resto">
       <label>2. Aparelho <small>(o celular com o app do Home Assistant; é por ele que chegam os avisos)</small><select id="kp-cel"><option value="">— sem celular (não recebe avisos) —</option>${cels.map((c) => `<option value="${this._e(c)}" ${a.celular === c ? "selected" : ""}>${this._e(nome(c))}</option>`).join("")}</select></label>
       ${cels.length ? "" : `<span class="fs">Nenhum celular na lista: instale o app do Home Assistant no celular e entre com a sua conta.</span>`}
       <div class="fkp-bloco fkp-monta"><div class="fkp-tit">3. Montar o botão CoFinance</div>
@@ -1903,7 +1905,7 @@ function instalarFinancas(Classe) {
         <span class="fs">A compra entra sozinha, e o aviso pede só o que falta (cartão, crédito ou débito) e oferece 📷 Escanear cupom/NF; o cupom que chegar depois completa a mesma compra.</span></div>
       <div class="fkp-bloco"><div class="fkp-tit">5. O que recebe no celular</div>
         <label>Compras que recebe<select id="kp-comp">${F_AV_COMPRAS.map(([v, t]) => `<option value="${v}" ${a.compras === v ? "selected" : ""}>${t}</option>`).join("")}</select></label>
-        <label class="chk"><input type="checkbox" id="kp-ct" ${a.contas ? "checked" : ""}> Lembretes de contas e faturas (com ✓ Paguei)</label></div></fieldset>`;
+        <label class="chk"><input type="checkbox" id="kp-ct" ${a.contas ? "checked" : ""}> Lembretes de contas e faturas (com ✓ Paguei)</label></div></div></fieldset>`;
   };
 
   // copiar um texto: o jeito moderno só funciona em https; em http:// (rede local, Tailscale) copia por um campo escondido
@@ -1935,7 +1937,8 @@ function instalarFinancas(Classe) {
     const p = apagar ? { acao: "pessoa", nome: this._fPesEd, apagar: true } : {
       acao: "pessoa", novo, nome: novo ? g("kp-nome")?.value || "" : this._fPesEd, cor: g("kp-cor")?.value, apelidos: g("kp-apel")?.value || "",
       artigo: g("kp-art")?.value || "", reembolso: !!g("kp-reemb")?.value,
-      aviso: { celular: g("kp-cel")?.value || "", compras: g("kp-comp")?.value || "nenhuma", applepay: !!g("kp-ap")?.checked, contas: !!g("kp-ct")?.checked, sistema: g("kp-sis")?.value || "", android: (g("kp-and")?.value || "").trim() } };
+      aviso: g("kp-sis")?.value ? { celular: g("kp-cel")?.value || "", compras: g("kp-comp")?.value || "nenhuma", applepay: !!g("kp-ap")?.checked, contas: !!g("kp-ct")?.checked, sistema: g("kp-sis").value, android: (g("kp-and")?.value || "").trim() }
+        : { celular: "", compras: "nenhuma", applepay: false, contas: false, sistema: "", android: "" } };  // "— escolha —": celular desligado
     try {
       const r = await this._api(p);
       this._aviso = r.mensagem;
@@ -2695,7 +2698,7 @@ function instalarFinancas(Classe) {
     .fin{display:grid;gap:12px}
     .fchip.fzero:not(.on){opacity:.55}
     .fat-p ol{margin:6px 0;padding-left:20px;display:grid;gap:6px}.fat-bts{flex-wrap:wrap;margin:6px 0}.fat-cod{width:100%;box-sizing:border-box;font:12px/1.4 ui-monospace,monospace;margin-top:4px}
-    .fkc-sec2:has(#kp-sis option[value=""]:checked) :is(.fkp-monta,.so-ios,.so-and),.fkc-sec2:has(#kp-sis option[value=ios]:checked) :is(.so-and,.fkp-and,.fkp-sem),
+    .fkc-sec2:has(#kp-sis option[value=""]:checked) .fkp-resto,.fkc-sec2:has(#kp-sis option[value=ios]:checked) :is(.so-and,.fkp-and,.fkp-sem),
     .fkc-sec2:has(#kp-sis option[value=android]:checked) :is(.so-ios,.fkp-sem){display:none}
     .fkp-bloco{display:grid;gap:8px;border-top:1px solid var(--c-linha);padding-top:10px;margin-top:4px}.fkp-tit{font-weight:600}.fat-lista{margin:6px 0;padding-left:20px}
     .fkp-monta ol,.fat-p ol{margin:6px 0;padding-left:20px;display:grid;gap:6px}.so-ios,.so-and{display:block}
@@ -9262,7 +9265,7 @@ registrarCartoes({ layouts: { nubankv: (p) => p.pecas(FICHAS_NUBANKV[p.k.modelo]
 const BaseNova = ComprasCard;  // mesmo arquivo
 // CARTOES: incluído acima (codigo/cartoes/)
 
-const V3_VERSION = "1.1.5";  // a versão da integração (rodapé)
+const V3_VERSION = "1.1.6";  // a versão da integração (rodapé)
 const V3_MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
 const V3_SEMANA = ["S", "T", "Q", "Q", "S", "S", "D"];  // começa na segunda
 const V3_ESCURO = "compras-v3:escuro";

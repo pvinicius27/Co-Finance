@@ -2,6 +2,9 @@
 
 Cada versão sai como **Release** no GitHub. O HACS mostra o número da versão (1.0.0, 1.0.1…) e deixa escolher qual instalar: veja [Atualizar ou voltar de versão](README.md#atualizar-ou-voltar-de-versão).
 
+## 1.1.6
+- **Sistema do celular manda no resto:** em ⚙ › Pessoas › 📱 Celular, escolher "— escolha —" e salvar desliga o celular da pessoa (sem aparelho, avisos, pagamento pelo telefone, lembretes e link do atalho), e tudo abaixo do campo some. Antes, ao abrir de novo, a sugestão pelo aparelho voltava a preencher o sistema. Quem já tinha celular e nunca escolheu o sistema continua como antes (sugestão pelo aparelho, ou iOS).
+
 ## 1.1.5
 - **Android com botão CoFinance, como o Atalho do iPhone:** em ⚙ › Pessoas › 📱 Celular, o código do atalho do app HTTP Shortcuts já vem pronto (endereço e nome da pessoa) para copiar. Um toque no atalho e você escolhe **Cupom fiscal**, **Nota fiscal** ou **Já comprei?**; a câmera lê o código e manda para o CoFinance.
 - **Enviar nota aceita a página baixada pelo Chrome do Android** (.mhtml). Nota fiscal comum pelo portal da NF-e no Android: resolva o captcha, baixe a página e envie o arquivo.
