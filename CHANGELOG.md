@@ -2,6 +2,9 @@
 
 Cada versão sai como **Release** no GitHub. O HACS mostra o número da versão (1.0.0, 1.0.1…) e deixa escolher qual instalar: veja [Atualizar ou voltar de versão](README.md#atualizar-ou-voltar-de-versão).
 
+## 1.2.1
+- **Correção urgente:** a 1.2.0 não carregava (erro ao iniciar a integração). Corrigido; nada muda nos dados.
+
 ## 1.2.0
 - **Print do Mercado Livre pelo celular:** o Atalho do iPhone (ou o HTTP Shortcuts do Android) que manda o texto do print de "Detalhes da transação" ao webhook (`acao: print`, `texto`) agora é lido direto. Antes, o texto caía no caminho do cupom fiscal e era recusado.
 - **⚠ Não consegui ler:** quando o que chega pelo celular (print ou link do cupom) não é lido, quem mandou recebe o aviso no celular com o motivo, mesmo sem receber os avisos de compras. O envio fica guardado no sino, em **Não consegui ler**, com **Tentar de novo** (lê outra vez, sem mandar de novo) e **Descartar**. Ficam guardados os 20 últimos.

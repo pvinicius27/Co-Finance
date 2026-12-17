@@ -32,6 +32,14 @@ from .nao_lidas import guardar, nao_lida
 from .manutencao import completar_bandeiras, completar_codigos, completar_notas, consulta, nota, reler_nfe
 
 
+def _guardar(p: dict[str, Any]) -> dict[str, Any]:
+    """A ponte: o que chegou pelo celular e não foi lido fica guardado e vai para o sino."""
+    pedido = p.get("pedido") if isinstance(p.get("pedido"), dict) else {}
+    if not pedido:
+        raise Falha("Nada para guardar.")
+    return {"ok": True, "status": "guardado", "id": guardar(pedido, str(p.get("motivo") or ""), str(p.get("quem") or ""))}
+
+
 ACOES = {"completar_codigos": completar_codigos, "completar_bandeiras": completar_bandeiras, "registrar": registrar,
          "nota": nota, "consulta": consulta, "consultar": consultar, "pedaco": pedaco, "reler_nfe": reler_nfe, "recategorizar": recategorizar, "bem": bem, "ligar_bens": ligar_bens, "completar_notas": completar_notas, "completar_categorias": completar_categorias, "listar": listar, "detalhe": detalhe, "marcar_pago": marcar_pago,
          "desfazer_pago": desfazer_pago, "editar": editar, "pagamento_lote": pagamento_lote, "avisar": avisar, "config_avisos": config_avisos,
@@ -47,14 +55,6 @@ ACOES = {"completar_codigos": completar_codigos, "completar_bandeiras": completa
          "faturas_lojas": faturas_lojas, "faturas_classificar": faturas_classificar,
          "pedido_email": pedido_email, "nao_lida": nao_lida, "nao_lida_guardar": _guardar, "pedidos_config": pedidos_config, "pedidos_caixa": pedidos_caixa, "pagamento_telefones": pagamento_telefones, "pedido_decidir": pedido_decidir,
          "pedidos_importar": pedidos_importar, "pedidos_importar_desfazer": pedidos_importar_desfazer}
-
-
-def _guardar(p: dict[str, Any]) -> dict[str, Any]:
-    """A ponte: o que chegou pelo celular e não foi lido fica guardado e vai para o sino."""
-    pedido = p.get("pedido") if isinstance(p.get("pedido"), dict) else {}
-    if not pedido:
-        raise Falha("Nada para guardar.")
-    return {"ok": True, "status": "guardado", "id": guardar(pedido, str(p.get("motivo") or ""), str(p.get("quem") or ""))}
 
 
 def executar(payload: dict[str, Any]) -> dict[str, Any]:
