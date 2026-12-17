@@ -20,7 +20,7 @@ from .dados import file_lock, load_db, save_db
 from .faturas import _parece, _sem_acento, chave_loja, e_credito
 from .lista import anotar_mudanca
 from .pagamentos import _pgs_fin, _tipo_pag, rotulo_cartao
-from .pedidos import ligar_fatura, pedido_da_linha
+from .pedidos import completar_pelo_email, email_ml_da_fatura, ligar_fatura, pedido_da_linha
 
 # Áreas novas (cores fora das de pessoas e das que já existem)
 AREAS_NOVAS = [
@@ -388,6 +388,8 @@ def _planejar(db: dict[str, Any], cartao: str | None = None) -> dict[str, list[d
             confira.append(g)
         else:
             criar.append(g)
+    for n, ped in email_ml_da_fatura(db, criar).items():  # Mercado Livre sem o print: a compra solta ganha o e-mail
+        criar[n]["email_ml"] = ped["id"]
     lojas = {c["id"]: (c.get("loja") or {}).get("nome") for c in db["compras"]}
     for g in ligar:
         g["compra_loja"] = lojas.get(g["compra"])
@@ -527,6 +529,9 @@ def faturas_importar(p: dict[str, Any]) -> dict[str, Any]:
             })
             for x in g["linhas"] + g["estornos"]:
                 fbs[x["fatura"]]["linhas"][x["i"]]["compra"] = cid_c
+            ped = next((x for x in db.get("pedidos") or [] if x["id"] == g.get("email_ml")), None)
+            if ped:
+                completar_pelo_email(db["compras"][-1], ped)
         db["compras"].sort(key=lambda c: c.get("emissao") or "", reverse=True)
         total = round(sum(g["liquido"] for g in plano["criar"]), 2)
         db.setdefault("lotes_fatura", []).append({"id": lote, "cartao": k["id"], "nome": rotulo_cartao(k, db.get("cartoes") or []), "em": now_iso(), "status": "pendente",

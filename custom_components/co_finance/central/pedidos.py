@@ -633,7 +633,8 @@ def parecer(db: dict[str, Any], ped: dict[str, Any]) -> str:
     """Como o pedido está na Central, numa linha: valor, lojas, com nota / sem nota, cobrança e quem."""
     sit = {"pago": "lançado", "aguardando_pagamento": "aguardando a confirmação do pagamento", "pago_sem_detalhes": "falta o e-mail com os preços",
            "conferir_cartao": "no sino: cartão não cadastrado", "cancelado": "cancelado",
-           "aguardando_print": "falta o print de Detalhes da transação"}.get(ped.get("situacao"), ped.get("situacao"))
+           "aguardando_print": "falta o print de Detalhes da transação" if not _compra(db, ped.get("fatura_compra"))
+           else "lançado pela fatura do cartão (o print só completa os preços)"}.get(ped.get("situacao"), ped.get("situacao"))
     vivas = [x for x in ped["partes"] if x.get("situacao") != "cancelada"]
     com_nota = sum(1 for x in vivas if x.get("nota"))
     pg = ped.get("pagamento") or {}
@@ -812,8 +813,8 @@ def _sem_valores(db: dict[str, Any], r: dict[str, Any], p: dict[str, Any]) -> di
     o_que = prod[:60] + (f" e mais {n - 1}" if n > 1 else "")
     return {"ok": True, "status": "pedido_print", "pedido": pid, "quem": quem,
             "mensagem": f"{o_que} ({r.get('vendedor') or 'vendedor?'}), {_ddmm(data)}. No app do Mercado Livre: Minhas compras › a compra › "
-                        "Detalhes da transação. Tire o print e compartilhe com o atalho Enviar Nota (no Android: copie o texto do print e "
-                        "cole no card, em Pedidos)."}
+                        "Detalhes da transação. Tire o print. iOS: compartilhe com o Atalho Enviar Nota. Android: Google Lens › copie o texto "
+                        "do print e cole no sino do CoFinance. Sem o print, a fatura do cartão completa a compra."}
 
 
 def _do_print(db: dict[str, Any], r: dict[str, Any], p: dict[str, Any]) -> dict[str, Any]:
@@ -908,12 +909,54 @@ def parados(db: dict[str, Any]) -> list[dict[str, Any]]:
     for x in db.get("pedidos") or []:
         d = _dia(x.get("data") or x.get("registrado_em"))
         dif, val = x.get("data_diferente"), x.get("valor_diferente")
-        if dif or val or x.get("situacao") == "conferir_cartao" or (x.get("situacao") in ("aguardando_pagamento", "pago_sem_detalhes") and d and (hoje - d).days > PARADO_DIAS):
+        sem_print = x.get("situacao") == "aguardando_print" and not _compra(db, x.get("fatura_compra"))  # a fatura já trouxe: o print é opcional
+        if dif or val or x.get("situacao") == "conferir_cartao" or sem_print or (x.get("situacao") in ("aguardando_pagamento", "pago_sem_detalhes") and d and (hoje - d).days > PARADO_DIAS):
             out.append({"id": x["id"], "loja": x["loja"], "data": x.get("data"), "total": x.get("total"),
                         "situacao": "data_diferente" if dif else "valor_diferente" if val else x["situacao"], "datas": dif, "valores": val,
                         "final": (x.get("pagamento") or {}).get("final"),
-                        "lojas": [y.get("vendedor") for y in x["partes"]], "quem": x.get("quem")})
+                        "lojas": [y.get("vendedor") for y in x["partes"]], "quem": x.get("quem"),
+                        **({"produtos": [i.get("descricao") for y in x["partes"] for i in y.get("itens") or [] if i.get("descricao")][:3],
+                            "qtd": sum(int(y.get("qtd_produtos") or 1) for y in x["partes"])} if sem_print else {})})
     return out
+
+
+def email_ml_da_fatura(db: dict[str, Any], grupos: list[dict[str, Any]]) -> dict[int, dict[str, Any]]:
+    """Fatura trazendo compras soltas: a cobrança da loja online ("MERCADOLIVRE*…") e o e-mail "Você comprou" ainda sem o
+    print (sem valor nem cartão) se ligam só quando não há dúvida: a linha tem um único e-mail possível (mesma loja, dia
+    perto) e esse e-mail, uma única linha. Devolve {índice do grupo: pedido}. A compra continua "da fatura": o print que
+    chegar depois junta nela (_solta_da_fatura), sem duplicar."""
+    livres = [x for x in db.get("pedidos") or [] if x.get("situacao") == "aguardando_print" and not _compra(db, x.get("fatura_compra"))]
+    if not livres:
+        return {}
+    cand: dict[int, list[dict[str, Any]]] = {}
+    for n, g in enumerate(grupos):
+        d = _dia(g.get("data"))
+        for ped in livres:
+            m, dp = leitor_da_loja(ped["loja"]), _dia(ped.get("data"))
+            if (m and d and dp and re.search(m.NA_FATURA, g.get("descricao") or "", re.I)
+                    and JANELA_FATURA[0] <= (d - dp).days <= JANELA_FATURA[1]):
+                cand.setdefault(n, []).append(ped)
+    por_ped: dict[str, int] = {}
+    for n, ps in cand.items():
+        for ped in ps:
+            por_ped[ped["id"]] = por_ped.get(ped["id"], 0) + 1
+    return {n: ps[0] for n, ps in cand.items() if len(ps) == 1 and por_ped[ps[0]["id"]] == 1}
+
+
+def completar_pelo_email(c: dict[str, Any], ped: dict[str, Any]) -> None:
+    """A compra solta da fatura ganha o vendedor, o produto e quem comprou do e-mail; o pedido guarda a compra
+    (sai do sino: o print continua bem-vindo, para os preços de cada produto)."""
+    pt = ped["partes"][0] if ped.get("partes") else {}
+    its = [i.get("descricao") for y in ped.get("partes") or [] for i in y.get("itens") or [] if i.get("descricao")]
+    n = sum(int(y.get("qtd_produtos") or 1) for y in ped.get("partes") or []) or 1
+    if pt.get("vendedor"):
+        c["loja"] = {**(c.get("loja") or {}), "nome": f"{ped['loja']} · {pt['vendedor']}", **({"cnpj": pt["cnpj"]} if pt.get("cnpj") else {})}
+    if its and c.get("itens"):
+        c["itens"][0]["descricao"] = its[0][:120] + (f" e mais {n - 1}" if n > 1 else "")
+    if ped.get("quem"):
+        c["quem"] = ped["quem"]
+    c["pedido_email"] = ped["id"]
+    ped["fatura_compra"] = c["id"]
 
 
 def pedido_decidir(p: dict[str, Any]) -> dict[str, Any]:

@@ -2,6 +2,11 @@
 
 Cada versão sai como **Release** no GitHub. O HACS mostra o número da versão (1.0.0, 1.0.1…) e deixa escolher qual instalar: veja [Atualizar ou voltar de versão](README.md#atualizar-ou-voltar-de-versão).
 
+## 1.1.8
+- **Mercado Livre esperando o print aparece no sino:** o pedido lido do e-mail "Você comprou" (sem valor nem cartão) fica em 🔔 › Pedidos para conferir, com o produto, o vendedor e um campo para colar o texto do print de Detalhes da transação (**Ler o print**) ou **Não comprei**. No Android, o texto sai do print pelo Google Lens. Antes, o pedido ficava parado sem aparecer, e o aviso mandava colar o texto num campo que não existia mais.
+- **A fatura completa o pedido sem print:** ao trazer as compras da fatura, a cobrança do Mercado Livre ganha o produto, o vendedor e quem comprou do e-mail, quando há um único pedido possível (mesma loja, até 10 dias) e um única cobrança para ele. Com dúvida, nada muda. O print que chegar depois junta na mesma compra, sem duplicar.
+- O aviso do celular "Mercado Livre: falta o print" agora diz o caminho certo no iOS e no Android.
+
 ## 1.1.7
 - **Endereço do Home Assistant dentro do celular da pessoa:** em ⚙ › Pessoas › 📱 Celular › 3. Montar o botão CoFinance, o endereço aparece pronto (com "trocar") ou, se faltar, o campo para preencher e salvar ali mesmo, sem sair da pessoa. É um só para a casa toda; o código do final o CoFinance cria sozinho.
 - **Sem código incompleto:** "Copiar código do atalho" (Android) e o novo **"Copiar endereço completo"** (iOS) só liberam com o endereço preenchido.

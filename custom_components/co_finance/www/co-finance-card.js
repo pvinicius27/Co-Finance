@@ -2818,6 +2818,7 @@ function instalarFinancas(Classe) {
     .fcfg-comece{font-style:normal;font-size:11px;font-weight:600;color:var(--c-acc);border:1px solid var(--c-acc);border-radius:999px;padding:1px 7px;margin-left:6px}
     .fpd-st{border:1px solid var(--c-linha);border-radius:10px;padding:8px 12px;font-size:14px}.fpd-st.ok{border-color:color-mix(in srgb,var(--c-acc) 45%,transparent);background:color-mix(in srgb,var(--c-acc) 8%,transparent)}
     .fpd-st small{color:var(--c-sub)}
+    .pdp textarea{display:block;width:100%;box-sizing:border-box;margin-top:6px;font:inherit;font-size:14px;padding:8px;border-radius:8px;border:1px solid var(--divider-color,#ccc);background:var(--card-background-color,transparent);color:inherit;resize:vertical}
     .fpd-print{display:block;margin-top:8px}.fpd-print textarea{display:block;width:100%;box-sizing:border-box;margin-top:4px;font:inherit;font-size:14px;padding:8px;border-radius:8px;border:1px solid var(--divider-color,#ccc);background:var(--card-background-color,#fff);color:var(--primary-text-color)}
     .fpd-txt,.fpd-txt *{user-select:text;-webkit-user-select:text}.fpd-como a{color:var(--c-acc);word-break:break-all}
     .fpd-prev{border:1px solid var(--c-linha);border-radius:12px;padding:10px 12px;margin:8px 0;display:grid;gap:6px}.fpd-prev ul{margin:0;padding-left:18px;display:grid;gap:3px;font-size:13px}
@@ -5580,13 +5581,23 @@ class ComprasCard extends HTMLElement {
           <div class="fs">${this._e(x.texto)}</div><div class="fs mu-em">ajuste feito em ${this._dataCurta(x.em)}</div></div>
           <span><button class="btn prim" data-a="mu-ok" data-k="${this._e(x.id)}">✓ Confirmar</button><button class="btn" data-a="mu-desfazer" data-k="${this._e(x.id)}">Desfazer</button></span></div>`).join("")}</section>` : ""}
       ${(pd.parados || []).length ? `<section><div class="h"><h2>Pedidos para conferir</h2><small>${pd.parados.length}</small></div>
-        <div class="fs">Pedido que não entrou sozinho (cartão que não está em ⚙ › Cartões, ou sem a confirmação do pagamento há dias) ou com o dia do pagamento diferente do dia na fatura do banco.</div>
+        <div class="fs">Pedido que não entrou sozinho (Mercado Livre esperando o print, cartão que não está em ⚙ › Cartões, ou sem a confirmação do pagamento há dias) ou com o dia do pagamento diferente do dia na fatura do banco.</div>
         ${pd.parados.map((x) => {
           const dc = (d) => this._dataCurta(String(d).slice(0, 10) + "T12:00");
           if (x.situacao === "valor_diferente") return `<div class="apl"><div><b>${this._brl(x.valores.pedido)}</b> · ${this._e(x.loja)} de ${this._dataCurta(x.data)}
             <div class="fs">A fatura tem <b>${this._e(x.valores.descricao)}</b> em ${dc(x.valores.dia)} de <b>${this._brl(x.valores.fatura)}</b>, mas as lojas do pedido somam <b>${this._brl(x.valores.pedido)}</b>
               (diferença de ${this._brl(Math.abs(x.valores.fatura - x.valores.pedido))}). Confira no app da loja se teve cancelamento, frete ou outra compra junto.</div></div>
             <span><button class="btn" data-a="pd-decidir" data-k="${this._e(x.id)}" data-d="valor_ciente">Ok, conferido</button></span></div>`;
+          if (x.situacao === "aguardando_print") {  // Mercado Livre: o e-mail não traz valor nem cartão; o print traz
+            const prods = (x.produtos || []).map((t) => this._e(String(t).slice(0, 70))).join(" · ") + ((x.qtd || 0) > (x.produtos || []).length ? ` e mais ${x.qtd - (x.produtos || []).length}` : "");
+            return `<div class="apl pdp"><div><b>${this._e(x.loja)}</b> de ${this._dataCurta(x.data)}${x.quem ? ` · ${this._e(x.quem)}` : ""}
+              <div class="fs">${prods}${(x.lojas || []).filter(Boolean).length ? ` (${this._e(x.lojas.filter(Boolean).join(", "))})` : ""}</div>
+              <div class="fs">O e-mail não traz o valor nem o cartão. No app do Mercado Livre: Minhas compras › a compra › <b>Detalhes da transação</b> › tire o print.
+                <b>iOS:</b> compartilhe o print com o Atalho "Enviar Nota". <b>Android:</b> abra o print na Galeria › <b>Google Lens</b> › Texto › Selecionar tudo › Copiar, e cole aqui.
+                Sem o print, a fatura do cartão completa a compra quando chegar.</div>
+              <textarea class="pdp-txt" data-k="${this._e(x.id)}" rows="4" placeholder="Cole aqui o texto do print de Detalhes da transação" aria-label="Texto do print de Detalhes da transação">${this._e((this._pdpTxt || {})[x.id] || "")}</textarea></div>
+              <span><button class="btn prim" data-a="pdp-ler" data-k="${this._e(x.id)}">Ler o print</button><button class="btn" data-a="pd-decidir" data-k="${this._e(x.id)}" data-d="descartar">Não comprei</button></span></div>`;
+          }
           if (x.situacao === "data_diferente") return `<div class="apl"><div><b>${this._brl(x.total)}</b> · ${this._e(x.loja)}
             <div class="fs">Dia do pagamento (e-mail): <b>${dc(x.datas.email)}</b> · dia na fatura do banco: <b>${dc(x.datas.fatura)}</b>. Qual vale para o pedido?</div></div>
             <span><button class="btn prim" data-a="pd-decidir" data-k="${this._e(x.id)}" data-d="data_fatura">Usar a da fatura</button><button class="btn" data-a="pd-decidir" data-k="${this._e(x.id)}" data-d="data_email">Manter a do e-mail</button></span></div>`;
@@ -6550,6 +6561,7 @@ class ComprasCard extends HTMLElement {
     ["ft-pasta", "ft-arqs"].forEach((id) => { const x = root.getElementById(id); if (x) x.addEventListener("change", () => this._finFatLer(x.files)); });
     const pdArq = root.getElementById("pd-arq");  // ⚙ › Pedidos de lojas online: o e-mail do pedido em PDF
     if (pdArq) pdArq.addEventListener("change", () => this._finPedidoPdf(pdArq.files));
+    root.querySelectorAll(".pdp-txt").forEach((t) => t.addEventListener("input", () => { (this._pdpTxt ||= {})[t.getAttribute("data-k")] = t.value; }));  // o texto colado não some ao redesenhar
     const pdPr = root.getElementById("pd-print");  // ⚙ › Mercado Livre: o texto colado não some quando a tela redesenha
     if (pdPr) pdPr.addEventListener("input", () => { this._fPdPrint = pdPr.value; });
     const pdImp = root.getElementById("pd-imp");  // ⚙ › Trazer os pedidos antigos: o arquivo do Google Takeout
@@ -6811,6 +6823,13 @@ class ComprasCard extends HTMLElement {
     else if (a === "ap-lancar" || a === "ap-cupom") {
       const k = el.getAttribute("data-k"), item = [...this.shadowRoot.querySelectorAll("input.apitem")].find((x) => x.dataset.k === k)?.value || "";
       this._acao({ acao: "applepay_decidir", id: k, decisao: a === "ap-lancar" ? "lancar" : "cupom", item });
+    }
+    else if (a === "pdp-ler") {  // sino › Mercado Livre: o texto do print colado (Android: Google Lens)
+      const id = el.getAttribute("data-k"), ta = [...this.shadowRoot.querySelectorAll(".pdp-txt")].find((x) => x.getAttribute("data-k") === id);
+      const texto = (ta?.value || "").trim();
+      if (!texto) { this._aviso = "⚠ Cole o texto do print primeiro."; this._render(); return; }
+      el.disabled = true;
+      this._acao({ acao: "pedido_email", via: "print", texto }).then((r) => { if (r && this._pdpTxt) delete this._pdpTxt[id]; });
     }
     else if (a === "pd-decidir") { this._acao({ acao: "pedido_decidir", id: el.getAttribute("data-k"), decisao: el.getAttribute("data-d") }); }
     else if (a === "fp-corrigir" || a === "fp-ok") {
@@ -9265,7 +9284,7 @@ registrarCartoes({ layouts: { nubankv: (p) => p.pecas(FICHAS_NUBANKV[p.k.modelo]
 const BaseNova = ComprasCard;  // mesmo arquivo
 // CARTOES: incluído acima (codigo/cartoes/)
 
-const V3_VERSION = "1.1.7";  // a versão da integração (rodapé)
+const V3_VERSION = "1.1.8";  // a versão da integração (rodapé)
 const V3_MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
 const V3_SEMANA = ["S", "T", "Q", "Q", "S", "S", "D"];  // começa na segunda
 const V3_ESCURO = "compras-v3:escuro";

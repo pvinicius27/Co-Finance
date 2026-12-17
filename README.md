@@ -134,6 +134,12 @@ As compras da Shopee, Amazon, TikTok Shop e Mercado Livre podem entrar sozinhas 
 3. Adicione a integração **IMAP** do Home Assistant com essa caixa.
 4. Volte à tela e toque na caixa para o CoFinance ler. Só a caixa escolhida é lida; outras caixas de e-mail do Home Assistant ficam de fora.
 
+**Mercado Livre:** o e-mail "Você comprou" traz o produto e o vendedor, mas não o valor nem o cartão. O pedido fica no sino (🔔 › Pedidos para conferir) esperando o print de *Minhas compras › a compra › Detalhes da transação*:
+- **iOS:** compartilhe o print com o Atalho "Enviar Nota";
+- **Android:** abra o print na Galeria › **Google Lens** › Texto › Selecionar tudo › Copiar, e cole no campo do pedido, no sino › **Ler o print**.
+
+Sem o print, quando a fatura do cartão for lida e as compras trazidas, a cobrança do Mercado Livre vira a compra com o produto e o vendedor do e-mail (só quando há um único pedido possível; havendo dúvida, fica como compra da fatura). O print que chegar depois completa os preços, sem duplicar.
+
 ## Atualizar ou voltar de versão
 
 Cada versão do CoFinance sai como **Release** no GitHub, com número (1.0.0, 1.0.1…).
