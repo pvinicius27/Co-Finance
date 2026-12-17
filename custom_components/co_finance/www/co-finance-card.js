@@ -1371,10 +1371,10 @@ function instalarFinancas(Classe) {
       return { html: `<div class="${c.className} fcfg-corpo">${c.innerHTML}</div>`, nomes: [...c.querySelectorAll(".fcart:not(.novo) b")].map((b) => b.textContent.trim()) };
     };
     const ps = corpo(this._finPessoas()), ks = corpo(cartoesHtml), cc = corpo(this._finContasCfg()), bs = corpo(this._finBensCfg());
-    const av = corpo(this._finAvisosCfg()), at = corpo(this._finAtalhoCfg()), ex = corpo(this._finExcluidasCfg()), pd = corpo(this._finPedidosCfg());
+    const av = corpo(this._finAvisosCfg()), ex = corpo(this._finExcluidasCfg()), pd = corpo(this._finPedidosCfg());
     const pdc = d.pedidos_email || {}, nPed = Object.values(pdc.pedidos || {}).reduce((s, n) => s + n, 0), ligado = !!pdc.caixa;
     const lista = (n, vazio) => n.length ? n.slice(0, 4).join(" · ") + (n.length > 4 ? ` +${n.length - 4}` : "") : vazio;
-    const a = d.avisos || {}, atl = d.atalho || {}, km = (d.bens || []).find((b) => b.consumo?.km_atual)?.consumo?.km_atual;
+    const a = d.avisos || {}, km = (d.bens || []).find((b) => b.consumo?.km_atual)?.consumo?.km_atual;
     const nPes = (d.pessoas || []).length, nCart = (F.cartoes || []).length;
     const grupos = [
       ["pessoas", "Pessoas", lista(ps.nomes, "ninguém cadastrado"), ps.html],
@@ -1382,7 +1382,6 @@ function instalarFinancas(Classe) {
       ["faturas", "Faturas e assinaturas", "ler fatura em PDF · assinaturas", `<div class="fcfg-corpo"><div class="fimp"><button class="btn" data-a="f-fat">💳 Ler fatura do banco (PDF)</button><button class="btn" data-a="f-fat" data-k="assinaturas">Assinaturas</button></div>
         <div class="fs" style="margin-top:8px">A fatura em PDF traz as compras que ainda não estão aqui e confirma as que já estão (crédito, parcelas). Assinaturas: o que se repete todo mês no cartão.</div></div>`],
       ["avisos", "Avisos no telefone", (a.horas_dia || []).length ? `lembretes às ${(a.horas_dia || []).map((h) => `${h}h`).join(", ")}` : "sem lembretes no dia", av.html],
-      ["atalho", "Endereço para os celulares", `em casa ${atl.casa ? "✓" : "—"} · fora de casa ${atl.fora || atl.base ? "✓" : "—"}`, at.html],
       ["pedidos", "Pedidos de lojas online", `${nPed ? `${nPed} ${nPed === 1 ? "pedido" : "pedidos"}` : (pdc.lojas || ["Shopee"]).join(", ")} · ${ligado ? "automático ✓" : "automático desligado"}`, pd.html],
       ["contas", "Contas da casa", lista(cc.nomes, "nenhuma conta"), cc.html],
       ["veiculos", "Veículos", (d.bens || []).length ? `${lista(bs.nomes, "")}${km ? ` · ${Number(km).toLocaleString("pt-BR")} km` : ""}` : "nenhum veículo", bs.html],
@@ -1405,7 +1404,7 @@ function instalarFinancas(Classe) {
       : this._fPdLog || this._fPdLendo || this._fPdCaminho || this._fPdImp ? "pedidos" : null;
     // primeiros passos: cada fase pronta ganha ✓ e indica a próxima (pedidos online é opcional)
     const passo = { pessoas: nPes > 0, cartoes: nCart > 0, faturas: (F.faturas_lidas || 0) > 0,
-      avisos: (d.pessoas || []).some((x) => x.aviso?.celular), atalho: !!(atl.casa || atl.fora || atl.base), pedidos: ligado };
+      avisos: (d.pessoas || []).some((x) => x.aviso?.celular), pedidos: ligado };
     const ordem = Object.keys(passo), opcional = { pedidos: true };
     const titulo = Object.fromEntries(grupos.map((g) => [g[0], g[1]]));
     const prox = ordem.find((k) => !passo[k] && !opcional[k]);  // o passo que falta (obrigatório)
@@ -1505,8 +1504,7 @@ function instalarFinancas(Classe) {
   // O código já sai com o endereço (fora de casa, senão o de casa) e o nome da pessoa: é só copiar e colar.
   const F_PORTAL_NFE = "https://www.nfe.fazenda.gov.br/portal/consultaRecaptcha.aspx?tipoConsulta=resumo&tipoConteudo=7PhJ+gAVw2g=";
   P._finAtalhoCodigo = function (quem) {
-    const at = this._dados?.atalho || {}, base = (at.fora || at.base || at.casa || "").replace(/\/+$/, "");
-    const end = base && at.codigo ? `${base}/api/webhook/${at.codigo}` : "COLE_AQUI_O_ENDERECO";
+    const end = this._finEndCompleto() || "COLE_AQUI_O_ENDERECO";
     return [
       `const ENDERECO = ${JSON.stringify(end)};`,
       `const QUEM = ${JSON.stringify(quem)};`,
@@ -1557,23 +1555,31 @@ function instalarFinancas(Classe) {
     return { sis: a.sistema || (a.celular ? this._finSistemaSugerido(a.celular) || "ios" : ""), certo: !!a.sistema };
   };
 
-  // ⚙ › Endereço para os celulares: quem já configurou o celular (o passo a passo fica em ⚙ › Pessoas › 📱 Celular)
-  P._finAtalhoPessoas = function () {
-    const pessoas = this._dados?.compradores || [];
-    if (!pessoas.length) return "";
-    const lin = (n) => {
-      const av = ((this._dados?.pessoas || []).find((x) => x.nome === n) || {}).aviso || {}, { sis, certo } = this._finSistemaDe(n);
-      const st = !sis ? "celular desligado (sem sistema escolhido)" : !certo ? `${sis === "ios" ? "iOS" : "Android"} (sugerido) · confirme o sistema`
-        : sis === "ios" ? "iOS" : av.android ? "Android · atalho ligado ✓" : "Android · falta o link do atalho (opcional)";
-      return `<li><b>${this._e(n)}</b> · ${st}</li>`;
-    };
-    return `<div class="fat-p"><span class="fs">O celular de cada pessoa (sistema, passo a passo do botão CoFinance, pagamento pelo telefone e avisos) se configura em
-      <b>⚙ › Pessoas › (nome) › 📱 Celular</b>.</span><ul class="fat-lista">${pessoas.map(lin).join("")}</ul>
-      <div class="fpe"><button class="btn" data-a="f-cfg-g" data-k="pessoas">Abrir Pessoas</button></div></div>`;
+  // endereço do Home Assistant (um só para a casa toda) dentro de ⚙ › Pessoas › 📱 Celular: o que os atalhos usam.
+  // O código do webhook a integração cria sozinha (atalho.codigo); "fora" é o que se preenche (o "casa" antigo vale se faltar)
+  P._finEndBase = function () {
+    const at = this._dados?.atalho || {};
+    return (at.fora || at.base || at.casa || "").replace(/\/+$/, "");
+  };
+  P._finEndCompleto = function () {
+    const at = this._dados?.atalho || {}, b = this._finEndBase();
+    return b && at.codigo ? `${b}/api/webhook/${at.codigo}` : "";
+  };
+  P._finEnderecoHA = function () {
+    const at = this._dados?.atalho || {}, b = this._finEndBase();
+    if (!at.codigo) return `<span class="fs fkp-end">O código do atalho ainda não foi criado. Na integração ele é criado sozinho na instalação: reinicie o Home Assistant.</span>`;
+    const campo = `<label>Endereço do seu Home Assistant <small>(o que você usa para abrir o Home Assistant fora de casa, o mesmo do app no celular: Tailscale https://…ts.net
+        ou Nabu Casa https://…ui.nabu.casa. É um só para a casa toda.)</small><input class="kat-fora" type="text" inputmode="url" autocomplete="off" placeholder="https://…" value="${this._e(b)}"></label>
+      <div class="fpe"><button class="btn prim" data-a="f-end-salvar">Salvar endereço</button></div><span class="fs fkp-end-msg"></span>`;
+    return b ? `<div class="fkp-end"><span class="fs">Endereço do seu Home Assistant: <b>${this._e(b)}</b> ✓ <button class="lnk" data-a="f-end-trocar">trocar</button></span><div class="fkp-end-ed" hidden>${campo}</div></div>`
+      : `<div class="fkp-end fkp-end-falta">${campo}</div>`;
   };
 
   P._finPassoIos = function (aqui) {
-    return `<ol><li>No app <b>Atalhos</b>, abra o Atalho <b>"Ler cupom / NF"</b> › ⋯ › cole o "Endereço completo · fora de casa" (⚙ › Endereço para os celulares) no passo da URL. Faça o mesmo no <b>"Já comprei?"</b>.</li>
+    const ok = !!this._finEndCompleto();
+    return `<ol><li>Copie o endereço completo (o endereço do Home Assistant + o código do atalho):<div class="fpe fat-bts"><button class="btn" data-a="f-end-copiar" ${ok ? "" : "disabled"}>Copiar endereço completo</button></div>
+        <span class="fs fat-falta"${ok ? " hidden" : ""}>Preencha o endereço do Home Assistant acima para liberar.</span></li>
+      <li>No app <b>Atalhos</b>, abra o Atalho <b>"Ler cupom / NF"</b> › ⋯ › cole no passo da URL. Faça o mesmo no <b>"Já comprei?"</b>.</li>
       <li>Ponha os Atalhos na tela de início: um toque lê o QR Code do cupom ou o código de barras da nota.</li>
       <li>O botão <b>📷 Escanear cupom/NF</b> dos avisos de pagamento abre o "Ler cupom / NF" sozinho.</li>
       ${aqui ? "" : `<li>Pagamento pelo telefone: ⚙ › Pessoas › (nome) › 📱 Celular › 4. Pagamento pelo telefone.</li>`}</ol>`;
@@ -1582,33 +1588,14 @@ function instalarFinancas(Classe) {
   // passo a passo do Android de uma pessoa (o botão copia o código do atalho com o nome dela)
   P._finPassoAndroid = function (n, aqui) {
     return `<ol><li>Instale na Play Store o <b>HTTP Shortcuts</b> e o <b>Binary Eye</b> (leitor de código). Abra o Binary Eye uma vez e permita a câmera.</li>
-      <li>Copie o código (já vem com o endereço e o nome):<div class="fpe fat-bts"><button class="btn" data-a="f-at-and" data-k="${this._e(n)}">Copiar código do atalho</button></div></li>
+      <li>Copie o código (já vem com o endereço e o nome):<div class="fpe fat-bts"><button class="btn" data-a="f-at-and" data-k="${this._e(n)}" ${this._finEndCompleto() ? "" : "disabled"}>Copiar código do atalho</button></div>
+        <span class="fs fat-falta"${this._finEndCompleto() ? " hidden" : ""}>Preencha o endereço do Home Assistant acima para liberar.</span></li>
       <li>No HTTP Shortcuts: + › <b>Scripting Shortcut</b> · nome <b>CoFinance</b> · cole o código · ✓ salvar.</li>
       <li>Segure o atalho › <b>Colocar na tela inicial</b>. Um toque: escolha <b>Cupom fiscal</b>, <b>Nota fiscal</b> ou <b>Já comprei?</b> e a câmera lê o código.</li>
       <li>Opcional, para o botão <b>📷 Escanear cupom/NF</b> dos avisos abrir este atalho: o link é criado pelo próprio HTTP Shortcuts, um por celular.
         No app, segure o atalho CoFinance › <b>Show Info</b> (Mostrar informações) › copie o <b>Deep Link</b> (http-shortcuts://…) e cole ${aqui ? "no campo logo abaixo e salve" : `em ⚙ › Pessoas › ${this._e(n)} › 📱 Celular`}.</li></ol>
       <span class="fs">Nota fiscal: a chave é copiada e o portal da NF-e abre; cole a chave, resolva o captcha, abra a nota e no navegador ⋮ › Baixar; depois <b>Enviar nota</b> no CoFinance com o arquivo baixado.
       Fora de casa, o Tailscale (ou a Nabu Casa) precisa estar ligado no celular. O código tem a senha do Atalho: não mande para ninguém.</span>`;
-  };
-
-  P._finAtalhoCfg = function () {
-    const at = this._dados?.atalho || {}, cod = at.codigo || "", casa = at.casa || "", fora = at.fora || at.base || "";
-    const url = (b) => (b && cod ? `${b}/api/webhook/${cod}` : ""), ver = (u) => (this._fAtVer ? u : u.replace(/[^/]{6}$/, "••••••"));
-    const linha = (k, rot, u) => u ? `<div class="fat-url"><label>${rot}<input type="text" readonly value="${this._e(ver(u))}"></label><button class="btn${this._fAtCopiado === k ? " prim" : ""}" data-a="f-at-copiar" data-k="${k}">${this._fAtCopiado === k ? "Copiado ✓" : "Copiar"}</button></div>
-      ${this._fAtFalhou === k ? `<span class="fs">Este navegador não deixou copiar sozinho: o código apareceu inteiro. Segure o dedo no campo › Selecionar tudo › Copiar.</span>` : ""}` : "";
-    return `<div class="fcard"><div class="fhd"><h2>Endereço para os celulares</h2><small>o endereço do Home Assistant que os atalhos do celular usam</small></div><div class="form">
-      <span class="fs">De onde o celular acessa o seu Home Assistant: só o começo do endereço, sem nada depois do número da porta.</span>
-      <div class="duas" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr)">
-        <label>Em casa <small>(rede local)</small><input id="kat-casa" type="text" value="${this._e(casa)}" placeholder="http://192.168.0.10:8123" autocomplete="off"></label>
-        <label>Fora de casa <small>(Tailscale ou Nabu Casa)</small><input id="kat-fora" type="text" value="${this._e(fora)}" placeholder="http://100.x.x.x:8123" autocomplete="off"></label></div>
-      <span class="fs">Em casa só funciona no Wi-Fi de casa. Fora de casa funciona em qualquer lugar: o do Tailscale (com o Tailscale ligado no celular)
-        ou o da Nabu Casa (https://xxxx.ui.nabu.casa). Em branco, o que você não usa.</span>
-      <div class="fpe"><button class="btn prim" data-a="f-at-salvar">Salvar endereços</button></div>
-      ${cod ? `${linha("fora", "Endereço completo · fora de casa <small>(recomendado no Atalho)</small>", url(fora))}${linha("casa", "Endereço completo · em casa", url(casa))}
-        ${url(fora) || url(casa) ? `<div class="fpe"><button class="lnk" data-a="f-at-ver">${this._fAtVer ? "esconder o código" : "mostrar o código"}</button></div>
-        <span class="fs">O código no fim é a senha do Atalho: não compartilhe. O botão "Copiar código do atalho" de ⚙ › Pessoas já usa este endereço.
-          Use o de fora de casa: com o Tailscale ligado ele funciona também em casa.</span>${this._finAtalhoPessoas()}` : `<span class="fs">Preencha um endereço para montar o endereço completo do Atalho.</span>`}`
-        : `<span class="fs">O código do Atalho ainda não foi criado aqui. Na integração do HACS ele é criado sozinho na instalação e o endereço completo aparece nesta tela.</span>`}</div></div>`;
   };
 
   // ⚙ Pedidos de lojas online: o e-mail do pedido (Shopee…) diz o pago de verdade e quais lojas foram numa cobrança só.
@@ -1894,12 +1881,13 @@ function instalarFinancas(Classe) {
       <label>2. Aparelho <small>(o celular com o app do Home Assistant; é por ele que chegam os avisos)</small><select id="kp-cel"><option value="">— sem celular (não recebe avisos) —</option>${cels.map((c) => `<option value="${this._e(c)}" ${a.celular === c ? "selected" : ""}>${this._e(nome(c))}</option>`).join("")}</select></label>
       ${cels.length ? "" : `<span class="fs">Nenhum celular na lista: instale o app do Home Assistant no celular e entre com a sua conta.</span>`}
       <div class="fkp-bloco fkp-monta"><div class="fkp-tit">3. Montar o botão CoFinance</div>
+        ${this._finEnderecoHA()}
         <div class="fs so-ios">${this._finPassoIos(true)}</div><div class="fs so-and">${this._finPassoAndroid(nm, true)}</div>
         <label class="fkp-and">Link do atalho (Deep Link) <small>(opcional: com ele, o botão "📷 Escanear cupom/NF" dos avisos abre o atalho CoFinance)</small><input id="kp-and" type="text" inputmode="url" autocomplete="off" placeholder="http-shortcuts://…" value="${this._e(a.android || "")}"></label></div>
       <div class="fkp-bloco"><div class="fkp-tit">4. Pagamento pelo telefone</div>
         <label class="chk"><input type="checkbox" id="kp-ap" ${a.applepay ? "checked" : ""}> Lança a compra na hora do pagamento e avisa no celular</label>
         <span class="fs so-ios">Para ligar: no app Atalhos › Automação › Nova automação › <b>Transação</b> (Carteira) › escolha os cartões › ação que manda valor, comerciante e cartão
-          para o endereço de ⚙ › Endereço para os celulares.</span>
+          para o endereço completo do passo 3 (botão "Copiar endereço completo").</span>
         <span class="fs so-and">Para ligar: no app do Home Assistant › Configurações › Companion app › Gerenciar sensores › <b>Última notificação</b> › ligar, e em
           "Permitir lista" marque o app que avisa o pagamento (Google Wallet, Samsung Wallet ou o app do banco).</span>
         <span class="fs">A compra entra sozinha, e o aviso pede só o que falta (cartão, crédito ou débito) e oferece 📷 Escanear cupom/NF; o cupom que chegar depois completa a mesma compra.</span></div>
@@ -2616,8 +2604,31 @@ function instalarFinancas(Classe) {
     }
     if (a === "f-pd-caixa") return this._finSalvarCfg({ acao: "pedidos_config", caixa: k || "" });  // ⚙ › Pedidos online: a caixa lida (vazio: desliga)
     if (a === "f-pd-caminho") { this._fPdCaminho = this._fPdCaminho === k ? null : k; return this._render(); }  // passo a passo: A ou B
-    if (a === "f-at-salvar") return this._finSalvarCfg({ acao: "config_atalho", casa: g2("kat-casa")?.value || "", fora: g2("kat-fora")?.value || "" });
-    if (a === "f-at-ver") { this._fAtVer = !this._fAtVer; return this._render(); }
+    if (a === "f-end-trocar") { const b = el.closest(".fkp-end"); b.querySelector(".fkp-end-ed").hidden = false; el.closest(".fs").hidden = true; return; }
+    if (a === "f-end-salvar") {  // endereço do Home Assistant: grava e libera os botões aqui mesmo, sem redesenhar a pessoa
+      const b = el.closest(".fkp-end"), v = (b.querySelector(".kat-fora")?.value || "").trim().replace(/\/+$/, ""), msg = b.querySelector(".fkp-end-msg");
+      const at = this._dados?.atalho || {};
+      el.disabled = true;
+      this._api({ acao: "config_atalho", casa: at.casa || "", fora: v }).then(() => {
+        this._dados.atalho = { ...at, fora: v };
+        const ok = !!this._finEndCompleto();
+        this.shadowRoot.querySelectorAll("[data-a=f-at-and],[data-a=f-end-copiar]").forEach((x) => { x.disabled = !ok; });
+        this.shadowRoot.querySelectorAll(".fat-falta").forEach((x) => { x.hidden = ok; });
+        b.innerHTML = v ? `<span class="fs">Endereço do seu Home Assistant: <b>${this._e(v)}</b> ✓ salvo</span>` : `<span class="fs">Endereço apagado.</span>`;
+      }).catch((e) => { el.disabled = false; if (msg) msg.textContent = "⚠ " + String(e?.message || e); });
+      return;
+    }
+    if (a === "f-end-copiar") {  // iOS: o endereço completo para colar no Atalho "Ler cupom / NF"
+      const u = this._finEndCompleto(), ok = u && this._finCopiar(u);
+      el.parentElement.querySelector(".fat-cod-m")?.remove();
+      if (ok) { el.textContent = "✓ Copiado"; el.classList.add("prim"); setTimeout(() => { el.textContent = "Copiar endereço completo"; el.classList.remove("prim"); }, 2500); }
+      else if (u) {
+        const m = document.createElement("div"); m.className = "fat-cod-m";
+        m.innerHTML = `<span class="fs">Este navegador não deixou copiar sozinho. Segure o dedo no texto › Selecionar tudo › Copiar.</span><textarea class="fat-cod" readonly rows="3"></textarea>`;
+        m.querySelector("textarea").value = u; el.parentElement.after(m);
+      }
+      return;
+    }
     if (a === "f-at-and") {  // código do atalho do Android de uma pessoa: copia sem redesenhar (o formulário aberto continua igual)
       const cod = this._finAtalhoCodigo(k), ok = this._finCopiar(cod);
       el.parentElement.querySelector(".fat-cod-m")?.remove();
@@ -2627,15 +2638,6 @@ function instalarFinancas(Classe) {
         m.innerHTML = `<span class="fs">Este navegador não deixou copiar sozinho. Segure o dedo no texto › Selecionar tudo › Copiar.</span><textarea class="fat-cod" readonly rows="8"></textarea>`;
         m.querySelector("textarea").value = cod; el.parentElement.after(m);
       }
-      return;
-    }
-    if (a === "f-at-copiar") {
-      const at = this._dados?.atalho || {}, base = (k === "casa" ? at.casa : at.fora || at.base) || "", url = `${base.replace(/\/+$/, "")}/api/webhook/${at.codigo || ""}`;
-      const ok = this._finCopiar(url);
-      this._fAtCopiado = ok ? k : null;
-      if (!ok) { this._fAtVer = true; this._fAtFalhou = k; }  // não deu: o endereço aparece inteiro para copiar à mão
-      this._render();
-      if (ok) setTimeout(() => { this._fAtCopiado = null; this._render(); }, 2500);
       return;
     }
     if (a === "f-cfg-g") {
@@ -7344,13 +7346,11 @@ class ComprasV2Card extends Base {
   _v2Passos() {
     const D = this._dados, F = this._fFin;
     if (!D || !F || !this._hass?.user?.is_admin) return "";
-    const atl = D.atalho || {};
     const ps = [
       ["pessoas", (D.pessoas || []).length > 0, "Quem mora na casa", "As pessoas que compram: nome, cor e o celular que recebe os avisos."],
       ["cartoes", (F.cartoes || []).length > 0, "Cartões", "Banco, quem usa e os dias em que a fatura fecha e vence."],
       ["faturas", (F.faturas_lidas || 0) > 0, "A primeira fatura", "Baixe a fatura do cartão em PDF no app do banco e leia aqui."],
       ["avisos", (D.pessoas || []).some((x) => x.aviso?.celular), "Avisos no telefone", "Quem recebe e a que horas avisar das contas e faturas."],
-      ["atalho", !!(atl.casa || atl.fora || atl.base), "Endereço para os celulares", "O endereço que os atalhos do celular (iOS ou Android) usam para mandar o cupom."],
       ["pedidos", !!D.pedidos_email?.caixa, "Pedidos de lojas online", "Opcional: as compras da Shopee e outras entram pelo e-mail.", true],
     ];
     const prox = ps.find(([, ok, , , opc]) => !ok && !opc)?.[0];
@@ -9265,7 +9265,7 @@ registrarCartoes({ layouts: { nubankv: (p) => p.pecas(FICHAS_NUBANKV[p.k.modelo]
 const BaseNova = ComprasCard;  // mesmo arquivo
 // CARTOES: incluído acima (codigo/cartoes/)
 
-const V3_VERSION = "1.1.6";  // a versão da integração (rodapé)
+const V3_VERSION = "1.1.7";  // a versão da integração (rodapé)
 const V3_MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
 const V3_SEMANA = ["S", "T", "Q", "Q", "S", "S", "D"];  // começa na segunda
 const V3_ESCURO = "compras-v3:escuro";

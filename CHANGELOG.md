@@ -2,6 +2,11 @@
 
 Cada versão sai como **Release** no GitHub. O HACS mostra o número da versão (1.0.0, 1.0.1…) e deixa escolher qual instalar: veja [Atualizar ou voltar de versão](README.md#atualizar-ou-voltar-de-versão).
 
+## 1.1.7
+- **Endereço do Home Assistant dentro do celular da pessoa:** em ⚙ › Pessoas › 📱 Celular › 3. Montar o botão CoFinance, o endereço aparece pronto (com "trocar") ou, se faltar, o campo para preencher e salvar ali mesmo, sem sair da pessoa. É um só para a casa toda; o código do final o CoFinance cria sozinho.
+- **Sem código incompleto:** "Copiar código do atalho" (Android) e o novo **"Copiar endereço completo"** (iOS) só liberam com o endereço preenchido.
+- O item "Endereço para os celulares" saiu do menu ⚙ (e dos primeiros passos). Quem já tinha o endereço não precisa fazer nada; o antigo "em casa" continua valendo se o de fora estiver vazio.
+
 ## 1.1.6
 - **Sistema do celular manda no resto:** em ⚙ › Pessoas › 📱 Celular, escolher "— escolha —" e salvar desliga o celular da pessoa (sem aparelho, avisos, pagamento pelo telefone, lembretes e link do atalho), e tudo abaixo do campo some. Antes, ao abrir de novo, a sugestão pelo aparelho voltava a preencher o sistema. Quem já tinha celular e nunca escolheu o sistema continua como antes (sugestão pelo aparelho, ou iOS).
 

@@ -92,7 +92,7 @@ Com uma fatura dentro, o **Resumo** já mostra quanto foi gasto e onde.
 
 ### 6. Ler o cupom fiscal pelo celular (opcional)
 
-O endereço para o celular mandar o QR Code está no card, em **⚙ › Endereço para os celulares**. Ele tem o formato:
+O endereço para o celular mandar o QR Code fica em **⚙ › Pessoas › (nome) › 📱 Celular › 3. Montar o botão CoFinance**. Na primeira vez, preencha ali o **endereço do seu Home Assistant** (o que você usa fora de casa, o mesmo do app no celular: Tailscale `https://…ts.net` ou Nabu Casa `https://…ui.nabu.casa`). É um só para a casa toda, e o código do final o CoFinance cria sozinho. O endereço completo tem o formato:
 
 ```
 https://<endereço do seu Home Assistant>/api/webhook/<código>
