@@ -137,8 +137,10 @@ As compras da Shopee, Amazon, TikTok Shop e Mercado Livre podem entrar sozinhas 
 **Mercado Livre:** o e-mail "Você comprou" traz o produto e o vendedor, mas não o valor nem o cartão. A compra aparece na lista de Compras e no calendário como **⏳ aguardando o valor** (fora dos totais) e no sino. Tocando nela, escolha:
 - **Enviar a nota fiscal** do vendedor (no app do Mercado Livre: Minhas compras › a compra › Ver nota fiscal): ela se liga ao pedido pelo CNPJ do vendedor e traz o valor;
 - ou **colar o texto do print** de *Minhas compras › a compra › Detalhes da transação*:
-- **iOS:** compartilhe o print com o Atalho "Enviar Nota";
+- **iOS:** compartilhe o print com um Atalho que extrai o texto da imagem e envia ao webhook do CoFinance (POST, corpo JSON: `acao` = `print`, `quem` = o seu nome, `texto` = o texto da imagem);
 - **Android:** abra o print na Galeria › **Google Lens** › Texto › Selecionar tudo › Copiar, e cole no campo do pedido, no sino › **Ler o print**.
+
+Se o celular mandar algo que o CoFinance não consegue ler (print ou link do cupom), chega o aviso **⚠ Não consegui ler** com o motivo, e o envio fica guardado no sino, em **Não consegui ler**: **Tentar de novo** ou **Descartar**.
 
 Sem o print, quando a fatura do cartão for lida e as compras trazidas, a cobrança do Mercado Livre vira a compra com o produto e o vendedor do e-mail (só quando há um único pedido possível; havendo dúvida, fica como compra da fatura). O print que chegar depois completa os preços, sem duplicar.
 

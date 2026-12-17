@@ -1151,6 +1151,9 @@ def pedido_email(p: dict[str, Any]) -> dict[str, Any]:
         raise Falha("Não reconheci este e-mail como pedido de uma loja online que eu sei ler "
                     f"(por enquanto: {', '.join(m.LOJA for m in LEITORES)}).")
     r = leitor.ler(texto, p.get("quando") or None)
+    if p.get("via") == "print" and p.get("quem"):  # pelo celular: o nome em minúsculas ou com o reembolso ("Ana — sem reembolso") → o nome da pessoa
+        from .registro import quem_e_reembolso
+        p = {**p, "quem": quem_e_reembolso({"quem": p["quem"]})[0]}
     with file_lock():
         db = load_db()
         out = _aplicar(db, r, p)

@@ -28,6 +28,7 @@ from .financiamento import (financiamento, financiamento_ajustar, financiamento_
 from .importar_faturas import faturas_classificar, faturas_importar, faturas_lojas, faturas_lote, faturas_previa
 from .painel import itens, painel, visao
 from .cartao_aviso import cartao_aviso
+from .nao_lidas import guardar, nao_lida
 from .manutencao import completar_bandeiras, completar_codigos, completar_notas, consulta, nota, reler_nfe
 
 
@@ -44,8 +45,16 @@ ACOES = {"completar_codigos": completar_codigos, "completar_bandeiras": completa
          "financiamento_pago": financiamento_pago, "financiamento_ajustar": financiamento_ajustar, "financiamento_apagar": financiamento_apagar,
          "faturas_previa": faturas_previa, "faturas_importar": faturas_importar, "faturas_lote": faturas_lote,
          "faturas_lojas": faturas_lojas, "faturas_classificar": faturas_classificar,
-         "pedido_email": pedido_email, "pedidos_config": pedidos_config, "pedidos_caixa": pedidos_caixa, "pagamento_telefones": pagamento_telefones, "pedido_decidir": pedido_decidir,
+         "pedido_email": pedido_email, "nao_lida": nao_lida, "nao_lida_guardar": _guardar, "pedidos_config": pedidos_config, "pedidos_caixa": pedidos_caixa, "pagamento_telefones": pagamento_telefones, "pedido_decidir": pedido_decidir,
          "pedidos_importar": pedidos_importar, "pedidos_importar_desfazer": pedidos_importar_desfazer}
+
+
+def _guardar(p: dict[str, Any]) -> dict[str, Any]:
+    """A ponte: o que chegou pelo celular e não foi lido fica guardado e vai para o sino."""
+    pedido = p.get("pedido") if isinstance(p.get("pedido"), dict) else {}
+    if not pedido:
+        raise Falha("Nada para guardar.")
+    return {"ok": True, "status": "guardado", "id": guardar(pedido, str(p.get("motivo") or ""), str(p.get("quem") or ""))}
 
 
 def executar(payload: dict[str, Any]) -> dict[str, Any]:

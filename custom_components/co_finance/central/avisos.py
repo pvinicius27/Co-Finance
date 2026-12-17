@@ -106,12 +106,19 @@ def avisar(p: dict[str, Any]) -> dict[str, Any]:
             dados = {"tag": f"compras-print-{p.get('pedido') or ''}", **_abrir(MINHAS_COMPRAS_ML),
                      "actions": [{"action": "URI", "title": "Abrir Minhas compras", "uri": MINHAS_COMPRAS_ML}]}
             return {"ok": True, "status": "avisar", "avisar": [_aviso(x, a, TITULOS[st], msg, dados) for x, a in para_km(db, quem)]}
-        titulo = p.get("titulo") if st == "consulta" and p.get("titulo") else TITULOS.get(st, "⚠ Compra não registrada")
+        titulo = p.get("titulo") if st == "consulta" and p.get("titulo") else TITULOS.get(st, "⚠ Não consegui ler")
+        if st == "erro" and p.get("guardado"):
+            msg += " Ficou no sino do CoFinance: dá para tentar de novo ou descartar."
+            p = {**p, "id": ""}
         abrir = f"?compras_abrir={p['id']}" if p.get("id") and st in ("nova", "atualizada", "repetida", "pedido_novo", "repetido", "pedido_pago") else ""
         # compra nova, também a do pedido online (a Amazon não diz o cartão no e-mail): a pergunta do cartão vai no aviso
         c = next((y for y in db["compras"] if y["id"] == p.get("id")), None) if st in ("nova", "pedido_novo") and p.get("id") else None
         falta = _quem_responde_cartao(db, c, quem)  # quem comprou e ainda precisa dizer o cartão: a pergunta vai no mesmo aviso
-        for x, a in para_compra(db, st, quem):
+        destino = para_compra(db, st, quem)
+        if st == "erro":  # não leu: quem mandou sempre fica sabendo, mesmo sem receber os avisos de compras
+            destino += [(x, a) for x, a in _com_celular(db) if x["nome"] == quem and all(y["nome"] != quem for y, _ in destino)]
+        abrir = abrir or ("?compras=avisos" if st == "erro" and p.get("guardado") else "")
+        for x, a in destino:
             pre = f"{quem}: " if quem and quem != x["nome"] and st != "nova" else ""  # o que é de outra pessoa chega com o nome na frente
             if x["nome"] in falta:
                 out.append(_aviso(x, a, titulo, pre + _com_pergunta(msg), _dados_cartao(db, c, abrir)))

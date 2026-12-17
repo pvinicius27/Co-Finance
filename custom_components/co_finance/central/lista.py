@@ -16,6 +16,7 @@ from .base import Falha, _valor_txt, fmt_brl, nome_loja, norm_txt, now_iso
 from .dados import compradores, file_lock, load_db, save_db
 from .categorias import _aplicar_classe, checar_classe, classe_item_manual
 from .lancamento import item_manual
+from .nao_lidas import para_o_sino
 from .pagamentos import (
     CARTEIRAS,
     MOTIVOS_COBRADO,
@@ -79,7 +80,7 @@ def listar(p: dict[str, Any]) -> dict[str, Any]:
             "compradores": db["compradores"], "pessoas": db["pessoas"], "categorias": db["categorias"], "arvore": db["arvore"],
             "bens": [{"id": b["id"], "nome": b["nome"], "tipo": b.get("tipo"), "placa_final": b.get("placa_final") or [],
                       **({"consumo": consumo(db, b["id"])} if b.get("tipo") == "veiculo" else {})} for b in db.get("bens") or []],
-            "avisos": cfg_casa(db), "atalho": db.get("atalho") or {}, "pedidos_email": _cfg_pedidos(db), "pedidos_parados": _parados(db),
+            "avisos": cfg_casa(db), "atalho": db.get("atalho") or {}, "pedidos_email": _cfg_pedidos(db), "pedidos_parados": _parados(db), "nao_lidas": para_o_sino(db),
             "devemos": devemos, "a_receber": a_receber, **variacoes(db),
             "applepay": [x for x in db.get("applepay") or [] if x.get("status") == "pendente"],
             "mudancas": [{**{k: x.get(k) for k in ("id", "em", "compra", "loja")}, "texto": _sem_siglas(db, x.get("texto") or ""),

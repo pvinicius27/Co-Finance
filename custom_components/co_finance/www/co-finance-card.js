@@ -5552,8 +5552,9 @@ class ComprasCard extends HTMLElement {
     const mudancas = this._dados?.mudancas || [];
     const parados = this._dados?.pedidos_parados || [];  // pedido de loja online sem a confirmação do pagamento há dias
     const emParte = this._fFin?.pagas_em_parte || [];  // fatura marcada paga inteira, mas o banco recebeu menos
-    return { reemb, semForma, naoFecha, semCartao, vencendo, applepay, mudancas, parados, emParte,
-      total: reemb.length + semForma.length + naoFecha.length + semCartao.length + vencendo.length + applepay.length + mudancas.length + parados.length + emParte.length };
+    const naoLidas = this._dados?.nao_lidas || [];  // o que chegou pelo celular e não foi lido (print, cupom)
+    return { reemb, semForma, naoFecha, semCartao, vencendo, applepay, mudancas, parados, emParte, naoLidas,
+      total: naoLidas.length + reemb.length + semForma.length + naoFecha.length + semCartao.length + vencendo.length + applepay.length + mudancas.length + parados.length + emParte.length };
   }
 
   // Observação da compra sem nota, quando diz algo além do item (e não é o texto automático do Apple Pay)
@@ -5576,6 +5577,13 @@ class ComprasCard extends HTMLElement {
         ${pd.emParte.map((x) => `<div class="apl"><div><b>${this._e(x.cartao)} · fatura de ${this._dataCurta(x.vence + "T12:00")}</b>
           <div class="fs">Marcada como paga (${this._brl(x.total)}), mas a fatura seguinte mostra que o banco recebeu <b>${this._brl(x.pago)}</b>${x.pago_em ? ` em ${this._dataCurta(String(x.pago_em).slice(0, 10) + "T12:00")}` : ""}. Ficaram <b>${this._brl(x.sobra)}</b>, que voltaram na fatura de ${this._dataCurta(x.fatura_vence + "T12:00")}${x.encargos ? ` com ${this._brl(x.encargos)} de encargos` : ""}.</div></div>
           <span><button class="btn prim" data-a="fp-corrigir" data-k="${this._e(x.id)}" data-v="${x.pago}" data-em="${this._e(String(x.pago_em || "").slice(0, 10))}">Corrigir para paga parcial</button><button class="btn" data-a="fp-ok" data-k="${this._e(x.id)}">Está certo</button></span></div>`).join("")}</section>` : ""}
+      ${(pd.naoLidas || []).length ? `<section><div class="h"><h2>Não consegui ler</h2><small>${pd.naoLidas.length}</small></div>
+        <div class="fs">Chegou pelo celular, mas não foi lido. Está guardado: Tentar de novo lê outra vez sem mandar de novo; Descartar tira daqui.</div>
+        ${pd.naoLidas.slice().reverse().map((x) => `<div class="apl"><div><b>${this._e(x.nome)}</b>
+          <div class="fs">${x.quem ? `${this._e(x.quem)} · ` : ""}${this._dataCurta(x.em)} ${this._e(String(x.em).slice(11, 16))}</div>
+          <div class="fs"><b>Motivo:</b> ${this._e(x.motivo || "não informado")}</div>
+          ${x.inicio ? `<div class="fs">Recebido: “${this._e(x.inicio)}${x.inicio.length >= 120 ? "…" : ""}”</div>` : ""}</div>
+          <span><button class="btn prim" data-a="nl-repetir" data-k="${this._e(x.id)}">Tentar de novo</button><button class="btn" data-a="nl-descartar" data-k="${this._e(x.id)}">Descartar</button></span></div>`).join("")}</section>` : ""}
       ${pd.mudancas.length ? `<section><div class="h"><h2>Mudanças para conferir</h2><small>${pd.mudancas.length}</small></div>
         <div class="fs">Ajustes feitos nas compras fora da tela. Toque na loja para abrir a compra. ✓ Confirmar tira daqui; Desfazer volta a compra como estava.</div>
         ${pd.mudancas.map((x) => `<div class="apl"><div><button class="lnk" data-a="abrir" data-id="${this._e(x.compra)}"><b>${this._e(x.loja)}</b></button>
@@ -6826,6 +6834,7 @@ class ComprasCard extends HTMLElement {
       const k = el.getAttribute("data-k"), item = [...this.shadowRoot.querySelectorAll("input.apitem")].find((x) => x.dataset.k === k)?.value || "";
       this._acao({ acao: "applepay_decidir", id: k, decisao: a === "ap-lancar" ? "lancar" : "cupom", item });
     }
+    else if (a === "nl-repetir" || a === "nl-descartar") this._acao({ acao: "nao_lida", id: el.getAttribute("data-k"), decisao: a === "nl-repetir" ? "repetir" : "descartar" });
     else if (a === "pdp-ler") {  // sino › Mercado Livre: o texto do print colado (Android: Google Lens)
       const id = el.getAttribute("data-k"), ta = [...this.shadowRoot.querySelectorAll(".pdp-txt")].find((x) => x.getAttribute("data-k") === id);
       const texto = (ta?.value || "").trim();
@@ -9292,7 +9301,7 @@ registrarCartoes({ layouts: { nubankv: (p) => p.pecas(FICHAS_NUBANKV[p.k.modelo]
 const BaseNova = ComprasCard;  // mesmo arquivo
 // CARTOES: incluído acima (codigo/cartoes/)
 
-const V3_VERSION = "1.1.9";  // a versão da integração (rodapé)
+const V3_VERSION = "1.2.0";  // a versão da integração (rodapé)
 const V3_MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
 const V3_SEMANA = ["S", "T", "Q", "Q", "S", "S", "D"];  // começa na segunda
 const V3_ESCURO = "compras-v3:escuro";

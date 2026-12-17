@@ -99,18 +99,27 @@ class Ponte:
                 pedido["fila"] = [x for x in fila if isinstance(x, dict)]
             elif fila:
                 pedido["fila"] = str(fila)
+        elif acao == "print" or (not acao and re.search(r"(?i)Detalhes da transa", str(j.get("texto") or ""))):
+            # print "Detalhes da transação" do Mercado Livre: o texto que o celular leu da imagem
+            pedido = {"acao": "pedido_email", "via": "print", "texto": str(j.get("texto") or j.get("url") or ""), "quem": quem}
         elif acao == "pedaco":  # nota grande (página do portal / XML) em pedaços
             pedido = {"acao": "pedaco", **{k: j.get(k) for k in ("envio", "n", "total", "dados", "tipo", "quem")}, "reembolso": j.get("reembolso", False)}
         else:
             pedido = {"acao": "registrar", "url": j.get("url", ""), "quem": quem, "reembolso": j.get("reembolso", False)}
         if acao not in ("applepay",) and not e_consulta and (acao != "pedaco" or int(j.get("n") or 0) == 1):
             u = str(j.get("url") or "")
-            self.diario(f"Recebido do iPhone: quem='{quem[:40]}', " + (f"nota ({j.get('tipo', '')}) em {j.get('total', '?')} pedaço(s)" if acao == "pedaco"
-                                                                         else f"url='{u.split('?')[0][:45]}…'"))
+            self.diario(f"Recebido do celular: quem='{quem[:40]}', " + (f"nota ({j.get('tipo', '')}) em {j.get('total', '?')} pedaço(s)" if acao == "pedaco"
+                                                                          else "print do Mercado Livre" if pedido.get("via") == "print"
+                                                                          else f"url='{u.split('?')[0][:45]}…'"))
         r = await self.rodar(pedido)
         if r.get("status") == "parcial":  # pedaços do meio não avisam
             return r
-        await self.avisar(tipo="applepay" if r.get("status") == "applepay" else "compra", status=r.get("status"), titulo=r.get("titulo", ""),
+        guardado = False
+        if (r.get("ok") is False or r.get("status") == "erro") and pedido["acao"] in ("registrar", "pedido_email"):
+            # não leu: guarda o que chegou (vai para o sino, com Tentar de novo) e o aviso diz o motivo
+            g = await self.rodar({"acao": "nao_lida_guardar", "pedido": pedido, "motivo": r.get("mensagem", ""), "quem": quem.split("—")[0].strip().title()})
+            guardado = g.get("status") == "guardado"
+        await self.avisar(guardado=guardado, tipo="applepay" if r.get("status") == "applepay" else "compra", status=r.get("status"), titulo=r.get("titulo", ""),
                           mensagem=r.get("mensagem", ""), quem=r.get("quem") or quem.title(), id=r.get("id", ""))
         if r.get("status") not in ("consulta", "applepay"):
             self.diario(str(r.get("mensagem") or ""))
