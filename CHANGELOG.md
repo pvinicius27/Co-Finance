@@ -2,6 +2,13 @@
 
 Cada versão sai como **Release** no GitHub. O HACS mostra o número da versão (1.0.0, 1.0.1…) e deixa escolher qual instalar: veja [Atualizar ou voltar de versão](README.md#atualizar-ou-voltar-de-versão).
 
+## 1.1.5
+- **Android com botão CoFinance, como o Atalho do iPhone:** em ⚙ › Pessoas › 📱 Celular, o código do atalho do app HTTP Shortcuts já vem pronto (endereço e nome da pessoa) para copiar. Um toque no atalho e você escolhe **Cupom fiscal**, **Nota fiscal** ou **Já comprei?**; a câmera lê o código e manda para o CoFinance.
+- **Enviar nota aceita a página baixada pelo Chrome do Android** (.mhtml). Nota fiscal comum pelo portal da NF-e no Android: resolva o captcha, baixe a página e envie o arquivo.
+- **Celular de cada pessoa num lugar só:** ⚙ › Pessoas › (nome) › **📱 Celular**, na ordem em que se faz: sistema (iOS ou Android), aparelho, passo a passo do botão CoFinance, pagamento pelo telefone e o que recebe. Cada pessoa vê só o passo a passo do sistema dela; o CoFinance sugere o sistema pelo aparelho, e quem ainda não escolheu continua como antes (iOS). "Atalho do telefone" passa a se chamar **Endereço para os celulares**. O texto da caixinha de pagamento pelo telefone agora diz o que acontece: a compra entra na hora e o aviso pede só o que falta.
+- **Botão "📷 Escanear cupom/NF" no aviso de pagamento** (antes "Ler cupom"). No Android, com o link do atalho em ⚙ › Pessoas › 📱 Celular, ele abre o atalho CoFinance (antes só funcionava no iOS); sem o link, o botão não aparece.
+- **Cupom pelo Compartilhar do Android:** o CoFinance acha o endereço do cupom mesmo quando o navegador manda o título da página junto.
+
 ## 1.1.4
 - **Cadastro de cartão salvando de novo:** com dois cartões do mesmo banco marcados em "Ler a fatura deste cartão em PDF" (dois Itaú, dois BTG), nenhuma mudança nesses cartões era salva ("Outro cartão já usa esse banco"). A leitura da fatura já separa os cartões pelos finais, então a trava saiu.
 - O erro ao salvar um cartão aparece junto do botão **Salvar** (antes ficava no alto da página, fora da vista).

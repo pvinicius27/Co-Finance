@@ -47,7 +47,19 @@ def pessoa(p: dict[str, Any]) -> dict[str, Any]:
                 raise Falha("Celular: escolha um da lista (notify.mobile_app_…).")
             if av.get("compras", "nenhuma") not in COMPRAS:
                 raise Falha("Que compras recebe?")
+            # sistema do celular (ios/android): a tela mostra o passo a passo de cada um e o aviso escolhe o botão certo
+            sis = str((av.get("sistema") if "sistema" in av else (x.get("aviso") or {}).get("sistema")) or "")
+            if sis not in ("", "ios", "android"):
+                raise Falha("Sistema do celular: iOS ou Android.")
+            # atalho do Android (HTTP Shortcuts › Mostrar informações › Deep Link): o botão "Escanear cupom/NF" dos avisos abre ele
+            andr = str((av.get("android") if "android" in av else (x.get("aviso") or {}).get("android")) or "").strip()
+            if andr and not re.fullmatch(r"http-shortcuts://[A-Za-z0-9_-]+(\?[^\s]*)?", andr):
+                raise Falha("Atalho do Android: cole o link do HTTP Shortcuts (segure o atalho › Show Info), que começa com http-shortcuts://")
             x["aviso"] = {"celular": cel, "compras": av.get("compras", "nenhuma"), "applepay": bool(av.get("applepay")), "contas": bool(av.get("contas"))}
+            if sis:
+                x["aviso"]["sistema"] = sis
+            if andr:
+                x["aviso"]["android"] = andr
         x.update({"cor": cor.lower() if re.fullmatch(r"#[0-9a-fA-F]{6}", cor) else x.get("cor"),
                   "apelidos": sorted(set(apelidos) - {norm_txt(nome)}), "reembolso": bool(p.get("reembolso")),
                   "artigo": p.get("artigo") if p.get("artigo") in ("a", "o") else ""})

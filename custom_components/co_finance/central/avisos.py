@@ -15,7 +15,7 @@ from .cartao_aviso import acoes_cartao, casar_applepay_agora
 from .dados import apelidos_de, compradores, file_lock, load_db, load_db_ro, save_db
 
 COMPRAS = ("todas", "novas_e_minhas", "minhas", "nenhuma")  # que compras a pessoa recebe no celular
-PADRAO_PESSOA = {"celular": "", "compras": "nenhuma", "applepay": False, "contas": False}
+PADRAO_PESSOA = {"celular": "", "compras": "nenhuma", "applepay": False, "contas": False, "sistema": "", "android": ""}
 PADRAO_CASA = {"dias_antes": 1, "hora_antes": 10, "horas_dia": [10, 13, 19], "atrasadas": True, "hora_atrasadas": 10, "painel": ""}
 TITULOS = {"consulta": "🔎 Já comprei?", "nova": "🛒 Compra registrada", "atualizada": "🧾 Nota completada", "repetida": "🛒 Já registrada",
            "pedido_novo": "🛍️ Pedido online registrado", "pedido_cancelado": "🛍️ Pedido cancelado",
@@ -133,11 +133,17 @@ def avisar(p: dict[str, Any]) -> dict[str, Any]:
         ap = next((y for y in db.get("applepay") or [] if y["id"] == p.get("id")), None)
         c = next((y for y in db["compras"] if y["id"] == ap.get("compra")), None) if ap and ap.get("compra") else None
         acoes = (acoes_cartao(db, c, trocar=True) or []) if c else []
-        if len(acoes) < 10:
-            acoes.append({"action": "URI", "title": "Ler cupom", "uri": LER_CUPOM})
-        dados = {**_link(db, f"?compras_abrir={c['id']}" if c else "?compras=avisos"),
-                 "tag": f"compras-cartao-{c['id']}" if c else f"compras-{p.get('id')}", "actions": acoes}
-        out = [_aviso(x, a, str(p.get("titulo") or "💳 Pagamento pelo telefone"), (f"{quem}: " if quem and quem != x["nome"] else "") + msg, dados)
+        base = {**_link(db, f"?compras_abrir={c['id']}" if c else "?compras=avisos"), "tag": f"compras-cartao-{c['id']}" if c else f"compras-{p.get('id')}"}
+
+        def _acoes(a: dict[str, Any]) -> list[dict[str, Any]]:
+            # pelo sistema do celular (⚙ › Pessoas; sem escolha = iOS, como antes). iOS: abre o Atalho "Ler cupom / NF".
+            # Android: abre o atalho CoFinance do HTTP Shortcuts, entre os 3 botões que o Android mostra; sem o link, sem botão
+            escanear = "📷 Escanear cupom/NF"
+            if (a.get("sistema") or ("android" if a.get("android") else "ios")) == "android":
+                return acoes[:2] + [{"action": "URI", "title": escanear, "uri": a["android"]}] if a.get("android") else acoes
+            return acoes + [{"action": "URI", "title": escanear, "uri": LER_CUPOM}] if len(acoes) < 10 else acoes
+        out = [_aviso(x, a, str(p.get("titulo") or "💳 Pagamento pelo telefone"), (f"{quem}: " if quem and quem != x["nome"] else "") + msg,
+                      {**base, "actions": _acoes(a)})
                for x, a in para_applepay(db, quem)]
     elif tipo == "quem_comprou":  # cartão compartilhado sem aviso da carteira: os nomes viram botões no aviso
         ap = next((y for y in db.get("applepay") or [] if y["id"] == p.get("id")), None)

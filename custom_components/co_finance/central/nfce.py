@@ -15,6 +15,9 @@ from .pagamentos import limpar_pag, nome_bandeira
 def chave_do_link(url: str) -> tuple[str, str]:
     """Valida o link do QR Code e devolve (chave, link normalizado para o nfeweb)."""
     url = (url or "").strip()
+    if not re.match(r"(?i)https?://", url):  # Compartilhar do Android: "Título da página https://…" → só o endereço
+        m = re.search(r"(?i)https?://[^\s\"'<>]+", url)
+        url = m[0].rstrip(".,;)]}") if m else url
     u = urllib.parse.urlparse(url)
     if not u.netloc.endswith("sefaz.go.gov.br"):
         if re.search(r"sefaz|nfc|nfe", url, re.I):

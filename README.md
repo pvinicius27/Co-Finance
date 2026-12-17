@@ -92,7 +92,7 @@ Com uma fatura dentro, o **Resumo** já mostra quanto foi gasto e onde.
 
 ### 6. Ler o cupom fiscal pelo celular (opcional)
 
-O endereço para o celular mandar o QR Code está no card, em **⚙ › Atalho do telefone**. Ele tem o formato:
+O endereço para o celular mandar o QR Code está no card, em **⚙ › Endereço para os celulares**. Ele tem o formato:
 
 ```
 https://<endereço do seu Home Assistant>/api/webhook/<código>
@@ -100,13 +100,28 @@ https://<endereço do seu Home Assistant>/api/webhook/<código>
 
 O código funciona como uma senha. **Não compartilhe.** Se vazar, gere outro em Configurações › Dispositivos e serviços › CoFinance › Configurar.
 
-**iPhone:** use o app **Atalhos**. O atalho lê o QR Code do cupom e faz um `POST` com `{"url": "<link do QR Code>", "quem": "<nome>"}` para o endereço acima.
+O celular de cada pessoa se configura em **⚙ › Pessoas › (nome) › 📱 Celular**, nesta ordem: **1. Sistema do celular** (iOS ou Android), **2. Aparelho**, **3. Montar o botão CoFinance** (passo a passo do sistema escolhido), **4. Pagamento pelo telefone** e **5. O que recebe no celular**. O botão **📷 Escanear cupom/NF** dos avisos de pagamento abre o atalho certo de cada sistema.
 
-**Android:** use o app gratuito **HTTP Shortcuts**:
+#### iOS
 
-1. Crie um atalho do tipo *Regular Shortcut*, método `POST`, com o endereço acima.
-2. No corpo (JSON), coloque `{"url": "{qr}", "quem": "Júlia"}` e crie a variável `qr` do tipo *Scan barcode*.
-3. Ponha o atalho na tela inicial. Um toque abre a câmera, você lê o QR Code e o cupom entra.
+Use o app **Atalhos**. O atalho lê o QR Code do cupom e faz um `POST` com `{"url": "<link do QR Code>", "quem": "<nome>"}` para o endereço acima. O botão **📷 Escanear cupom/NF** dos avisos abre o Atalho **"Ler cupom / NF"**.
+
+#### Android
+
+Um botão **CoFinance** na tela inicial, como o Atalho do iOS. Você toca, escolhe **Cupom fiscal**, **Nota fiscal** ou **Já comprei?**, e a câmera lê o código.
+
+1. Instale na Play Store o **HTTP Shortcuts** e o **Binary Eye** (leitor de QR Code e código de barras), os dois gratuitos. Abra o Binary Eye uma vez e permita a câmera.
+2. No celular, abra o CoFinance › **⚙ › Pessoas › (nome) › 📱 Celular**, escolha **Android** e, no passo 3, toque em **Copiar código do atalho**. O código já vem com o endereço e o nome.
+3. No HTTP Shortcuts: **+** › **Scripting Shortcut**, nome **CoFinance**. Cole o código e salve.
+4. Segure o atalho › **Colocar na tela inicial**.
+5. Opcional: para o botão **📷 Escanear cupom/NF** dos avisos de pagamento abrir esse atalho. O link é criado pelo próprio HTTP Shortcuts, um por celular: no app, segure o atalho **CoFinance** › **Show Info** (Mostrar informações) › copie o **Deep Link** (`http-shortcuts://…`) e cole em **⚙ › Pessoas › (nome) › 📱 Celular › Link do atalho**. Sem ele, o botão CoFinance da tela inicial funciona do mesmo jeito.
+
+Como fica o uso:
+- **Cupom fiscal:** lê o QR Code e o cupom entra.
+- **Já comprei?:** lê o código de barras do produto; a resposta chega como aviso no celular.
+- **Nota fiscal:** lê o código de barras da nota, copia a chave e abre o portal da NF-e. Cole a chave, resolve o captcha e abra a nota. No Chrome, ⋮ › **Baixar** (salva um arquivo `.mhtml`) e envie esse arquivo em **Enviar nota**.
+
+Sem o CoFinance aberto no celular, dá para montar o código à mão: é o mesmo da tela, com o endereço acima em `ENDERECO` e o nome em `QUEM`. Fora de casa, o Tailscale (ou a Nabu Casa) precisa estar ligado. O código tem a senha do Atalho: não mande para ninguém.
 
 O botão **Enviar nota** do card também funciona em qualquer celular ou computador.
 
