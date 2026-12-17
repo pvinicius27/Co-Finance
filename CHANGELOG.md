@@ -2,6 +2,10 @@
 
 Cada versão sai como **Release** no GitHub. O HACS mostra o número da versão (1.0.0, 1.0.1…) e deixa escolher qual instalar: veja [Atualizar ou voltar de versão](README.md#atualizar-ou-voltar-de-versão).
 
+## 1.1.4
+- **Cadastro de cartão salvando de novo:** com dois cartões do mesmo banco marcados em "Ler a fatura deste cartão em PDF" (dois Itaú, dois BTG), nenhuma mudança nesses cartões era salva ("Outro cartão já usa esse banco"). A leitura da fatura já separa os cartões pelos finais, então a trava saiu.
+- O erro ao salvar um cartão aparece junto do botão **Salvar** (antes ficava no alto da página, fora da vista).
+
 ## 1.1.3
 - **Mesmo cartão no celular de mais de uma pessoa:** opção nova em ⚙ › Cartões, para o cartão (o mesmo número) que mais de uma pessoa da casa tem no celular. O aviso do banco chega nos celulares de todas; o CoFinance descobre quem comprou assim:
   - pagou aproximando o celular: a Samsung Wallet ou o Google Wallet avisa só no celular de quem pagou, e isso decide (o CoFinance espera até 1 minuto por esse aviso);

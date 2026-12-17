@@ -493,8 +493,7 @@ def cartao(p: dict[str, Any]) -> dict[str, Any]:
             from .faturas_banco import BANCOS
             if p["banco"] and p["banco"] not in BANCOS:
                 raise Falha("A leitura da fatura em PDF existe só para Santander, BB, Bradesco, Itaú, BRB, BTG, Caixa, Inter e Nubank.")
-            if p["banco"] and any(x.get("banco") == p["banco"] and x["id"] != k.get("id") for x in lst):
-                raise Falha("Outro cartão já usa esse banco.")
+            # dois cartões do mesmo banco podem ter o banco marcado: a leitura separa as faturas pelos finais (escolher_cartao)
             k["banco"] = p["banco"] or None
         if "finais" in p:  # lista da tela [{final, quem, tipo, parado}] ou o texto antigo, um por linha
             antigos, finais = k.get("finais") or {}, {}

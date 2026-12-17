@@ -2021,7 +2021,7 @@ function instalarFinancas(Classe) {
       const msg = String(e.message || e);
       if (apagar) {  // o aviso aparece junto do botão (no alto da página ninguém via); com compras: a opção de apagar com tudo
         this._fCartErro = msg; this._fCartApagar = false; this._fCartTudo = /apague o cartão com tudo/.test(msg) ? 1 : 0;
-      } else this._aviso = "⚠ " + msg;
+      } else { this._fCartErro = msg; this._fCartApagar = false; this._fCartTudo = 0; }  // junto do Salvar (no alto ninguém via)
     }
     this._render();
   };
@@ -9108,7 +9108,7 @@ registrarCartoes({ layouts: { nubankv: (p) => p.pecas(FICHAS_NUBANKV[p.k.modelo]
 const BaseNova = ComprasCard;  // mesmo arquivo
 // CARTOES: incluído acima (codigo/cartoes/)
 
-const V3_VERSION = "1.1.3";  // a versão da integração (rodapé)
+const V3_VERSION = "1.1.4";  // a versão da integração (rodapé)
 const V3_MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
 const V3_SEMANA = ["S", "T", "Q", "Q", "S", "S", "D"];  // começa na segunda
 const V3_ESCURO = "compras-v3:escuro";
