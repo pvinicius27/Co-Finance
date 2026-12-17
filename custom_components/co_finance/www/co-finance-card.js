@@ -2818,6 +2818,8 @@ function instalarFinancas(Classe) {
     .fcfg-comece{font-style:normal;font-size:11px;font-weight:600;color:var(--c-acc);border:1px solid var(--c-acc);border-radius:999px;padding:1px 7px;margin-left:6px}
     .fpd-st{border:1px solid var(--c-linha);border-radius:10px;padding:8px 12px;font-size:14px}.fpd-st.ok{border-color:color-mix(in srgb,var(--c-acc) 45%,transparent);background:color-mix(in srgb,var(--c-acc) 8%,transparent)}
     .fpd-st small{color:var(--c-sub)}
+    .c2-pendit{opacity:.85}.c2-pendit .v3-it-v b{color:var(--secondary-text-color)}.c2-pdic{font-size:18px;display:grid;place-items:center}.c2-pdm{font-style:normal;font-size:10px;margin-left:2px}
+    .c2-pdpc{display:grid;gap:12px}.c2-pdprod{display:grid;gap:2px}.c2-pdop{display:grid;gap:6px;border:1px solid var(--divider-color,#ccc);border-radius:12px;padding:12px}
     .pdp textarea{display:block;width:100%;box-sizing:border-box;margin-top:6px;font:inherit;font-size:14px;padding:8px;border-radius:8px;border:1px solid var(--divider-color,#ccc);background:var(--card-background-color,transparent);color:inherit;resize:vertical}
     .fpd-print{display:block;margin-top:8px}.fpd-print textarea{display:block;width:100%;box-sizing:border-box;margin-top:4px;font:inherit;font-size:14px;padding:8px;border-radius:8px;border:1px solid var(--divider-color,#ccc);background:var(--card-background-color,#fff);color:var(--primary-text-color)}
     .fpd-txt,.fpd-txt *{user-select:text;-webkit-user-select:text}.fpd-como a{color:var(--c-acc);word-break:break-all}
@@ -6829,9 +6831,15 @@ class ComprasCard extends HTMLElement {
       const texto = (ta?.value || "").trim();
       if (!texto) { this._aviso = "⚠ Cole o texto do print primeiro."; this._render(); return; }
       el.disabled = true;
-      this._acao({ acao: "pedido_email", via: "print", texto }).then((r) => { if (r && this._pdpTxt) delete this._pdpTxt[id]; });
+      this._acao({ acao: "pedido_email", via: "print", texto }).then((r) => { if (r) { if (this._pdpTxt) delete this._pdpTxt[id]; this._pdpAberto = null; this._render(); } });
     }
-    else if (a === "pd-decidir") { this._acao({ acao: "pedido_decidir", id: el.getAttribute("data-k"), decisao: el.getAttribute("data-d") }); }
+    else if (a === "pdp-abrir") { this._pdpAberto = el.getAttribute("data-k"); this._v3DiaPop = false; this._render(); }  // ⏳ aguardando o valor: as opções
+    else if (a === "pdp-fechar") { this._pdpAberto = null; this._render(); }
+    else if (a === "pdp-nota") {  // a nota do vendedor: abre o Enviar nota (ela se liga ao pedido pelo CNPJ)
+      const p = (this._dados?.pedidos_parados || []).find((x) => x.id === el.getAttribute("data-k"));
+      this._pdpAberto = null; this._up = { quem: p?.quem || this._dados?.compradores?.[0] || "" }; this._render();
+    }
+    else if (a === "pd-decidir") { if (el.getAttribute("data-d") === "descartar") this._pdpAberto = null; this._acao({ acao: "pedido_decidir", id: el.getAttribute("data-k"), decisao: el.getAttribute("data-d") }); }
     else if (a === "fp-corrigir" || a === "fp-ok") {
       const id = el.getAttribute("data-k"), em = el.getAttribute("data-em");
       (a === "fp-ok" ? this._api({ acao: "parcial_ok", id }) : this._api({ acao: "pagar", id, parcial: Number(el.getAttribute("data-v")), ...(em ? { em } : {}) }))
@@ -9284,7 +9292,7 @@ registrarCartoes({ layouts: { nubankv: (p) => p.pecas(FICHAS_NUBANKV[p.k.modelo]
 const BaseNova = ComprasCard;  // mesmo arquivo
 // CARTOES: incluído acima (codigo/cartoes/)
 
-const V3_VERSION = "1.1.8";  // a versão da integração (rodapé)
+const V3_VERSION = "1.1.9";  // a versão da integração (rodapé)
 const V3_MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
 const V3_SEMANA = ["S", "T", "Q", "Q", "S", "S", "D"];  // começa na segunda
 const V3_ESCURO = "compras-v3:escuro";
@@ -12834,7 +12842,7 @@ class CoFinanceCard extends BaseV3 {
       }).catch(() => { this._c2ProdPedido = false; });
     }
     return `<div class="v3-cbarra"><label class="v3-busca">${C2_SVG("busca")}<input id="v3-busca" type="search" placeholder="Buscar loja, produto, pessoa, cartão ou nº do pedido" aria-label="Buscar compras" value="${this._e(this._v3Busca || "")}" autocomplete="off"></label></div>
-      <div id="v3-lista" class="c2-busres">${this._v3ComprasCorpo()}</div>${this._c2ProdPop()}`;
+      <div id="v3-lista" class="c2-busres">${this._v3ComprasCorpo()}</div>${this._c2ProdPop()}${this._c2PendPop()}`;
   }
 
   _v3ComprasCorpo() {
@@ -12853,6 +12861,10 @@ class CoFinanceCard extends BaseV3 {
         x.itv = ks.length && b.itensV ? Math.round(ks.reduce((s, i) => s + (b.itensV[i] || 0), 0) * 100) / 100 : null;
         return true;
       });
+    }
+    if (!ws.length) {  // Mercado Livre esperando o valor: no dia do pedido, no fim do dia (a ordem das outras não muda)
+      const dk = (x) => String(x.c.emissao).slice(0, 10);
+      itens = [...itens, ...this._c2Pend()].sort((a, b) => dk(b).localeCompare(dk(a)));
     }
     const prodQ = itens.some((x) => x.itv != null);  // buscou um produto: o total é do produto, a nota fica ao lado
     const tot = itens.reduce((s, x) => s + (x.c.cancelado ? 0 : (prodQ && x.itv != null ? x.itv : x.v) || 0), 0), totN = itens.reduce((s, x) => s + (x.c.cancelado ? 0 : x.v || 0), 0), per = this._fModo === "tudo" ? "em todo o período" : `em ${this._finPeriodoTxt()}`;
@@ -13023,10 +13035,48 @@ class CoFinanceCard extends BaseV3 {
   }
 
   _v3Linha(x, idx) {
+    if (x.pend) return this._c2PendLinha(x.pend);
     let h = x.c.cancelado ? super._v3Linha({ ...x, v: x.c.valor_nota ?? x.c.valor_pago }, idx).replace('class="v3-it', 'class="v3-it c2-cancit') : super._v3Linha(x.itv != null ? { ...x, v: x.itv } : x, idx);
     if (x.itv != null && !x.c.cancelado) h = h.replace('</b><em class="v3-st', `</b><small class="c2-nota">nota ${this._brl(x.v)}</small><em class="v3-st`);  // buscou um produto: o valor dele; a nota embaixo
     if (x.cont) h = h.replace('</small></span>\n      <span class="v3-it-v">', `</small><span class="c2-cont">contém: ${x.cont}</span></span>\n      <span class="v3-it-v">`);
     return h;
+  }
+
+  // ---------------------------------------------------------------- Mercado Livre esperando o valor (e-mail sem valor nem cartão)
+  _c2Pend() {  // no período e na pessoa escolhidos; cada um como uma "linha" sem valor ({pend, c: {emissao, quem}})
+    const m = this._fModo, q = this._fQuem;
+    return (this._dados?.pedidos_parados || []).filter((x) => x.situacao === "aguardando_print" && x.data
+      && (q === "Todos" || !x.quem || x.quem === q)
+      && (m === "tudo" || (m === "mes" ? String(x.data).slice(0, 7) === this._mes : String(x.data).slice(0, 4) === String(this._fAno))))
+      .map((x) => ({ pend: x, c: { emissao: String(x.data), quem: x.quem } }));
+  }
+
+  _c2PendLinha(p) {
+    const prod = (p.produtos || [])[0] || "", vend = (p.lojas || []).filter(Boolean).join(", ");
+    return `<button class="v3-it c2-pendit" data-a="pdp-abrir" data-k="${this._e(p.id)}"><span class="v3-it-ic c2-pdic" aria-hidden="true">⏳</span>
+      <span class="v3-it-t"><b title="${this._e(p.loja)}"><i style="background:${this._cor(p.quem)}"></i><span class="v3-it-n">${this._e(p.loja)}</span></b>
+        <small>${this._e(String(prod).slice(0, 60))}${vend ? ` · ${this._e(vend)}` : ""}</small></span>
+      <span class="v3-it-v"><b>—</b><em class="v3-st">aguardando o valor</em></span></button>`;
+  }
+
+  _c2PendPop() {  // tocar na linha ⏳: enviar a nota fiscal, colar o texto do print ou "Não comprei"
+    const p = this._pdpAberto && (this._dados?.pedidos_parados || []).find((x) => x.id === this._pdpAberto && x.situacao === "aguardando_print");
+    if (!p) return "";
+    const id = this._e(p.id), vend = (p.lojas || []).filter(Boolean).join(", ");
+    const prods = (p.produtos || []).map((t) => this._e(String(t).slice(0, 80))).join(" · ") + ((p.qtd || 0) > (p.produtos || []).length ? ` e mais ${p.qtd - (p.produtos || []).length}` : "");
+    return `<div class="v3-pop c2-pdpop" role="dialog" aria-modal="true" aria-label="Compra aguardando o valor"><div class="v3-pop-f" data-a="pdp-fechar"></div>
+      <div class="v3-pop-c"><div class="v3-pop-h"><span><b>⏳ ${this._e(p.loja)}</b><small>${this._dataCurta(p.data)}${p.quem ? ` · ${this._e(p.quem)}` : ""} · aguardando o valor</small></span>
+        <button class="v3-ib" data-a="pdp-fechar" aria-label="Fechar">✕</button></div>
+      <div class="v3-pop-l pdp c2-pdpc"><div class="c2-pdprod"><b>${prods}</b>${vend ? `<small>${this._e(vend)}</small>` : ""}</div>
+        <div class="fs">O e-mail do Mercado Livre não traz o valor nem o cartão. Escolha um jeito de completar:</div>
+        <div class="c2-pdop"><b>📄 Enviar a nota fiscal</b><span class="fs">No app do Mercado Livre: Minhas compras › a compra › <b>Ver nota fiscal</b> (quando o vendedor emite) › baixe o PDF ou o XML.</span>
+          <span><button class="btn prim" data-a="pdp-nota" data-k="${id}">Enviar a nota fiscal</button></span></div>
+        <div class="c2-pdop"><b>📋 Colar o texto do print</b><span class="fs">Minhas compras › a compra › <b>Detalhes da transação</b> › tire o print. <b>iOS:</b> compartilhe com o Atalho "Enviar Nota".
+          <b>Android:</b> abra o print na Galeria › <b>Google Lens</b> › Texto › Selecionar tudo › Copiar, e cole aqui.</span>
+          <textarea class="pdp-txt" data-k="${id}" rows="4" placeholder="Cole aqui o texto do print" aria-label="Texto do print de Detalhes da transação">${this._e((this._pdpTxt || {})[p.id] || "")}</textarea>
+          <span><button class="btn" data-a="pdp-ler" data-k="${id}">Ler o print</button></span></div>
+        <div class="fs">Sem nada disso, a fatura do cartão completa a compra quando chegar.</div>
+        <span><button class="btn" data-a="pd-decidir" data-k="${id}" data-d="descartar">Não comprei</button></span></div></div></div>`;
   }
 
   _c2Datas(c, dt, q) {
@@ -13244,21 +13294,25 @@ class CoFinanceCard extends BaseV3 {
     const hoje = this._finHoje(), porDia = {}, valDia = {};
     for (const l of lst) { const k = String(l.c.emissao).slice(0, 10), q = l.c.quem; if (q) (porDia[k] ||= {})[q] = (porDia[k]?.[q] || 0) + (l.valor || 0); valDia[k] = (valDia[k] || 0) + (l.valor || 0); }
     const mx = Math.max(1, ...Object.values(valDia)), sel = this._v3Dia && this._v3Dia.startsWith(this._mes) ? this._v3Dia : null;
+    const pend = {};  // Mercado Livre esperando o valor: marca o dia (sem valor)
+    for (const x of this._c2Pend()) { const k = String(x.c.emissao).slice(0, 10); if (k.startsWith(this._mes)) (pend[k] ||= []).push(x.pend); }
     const cel = [];
     for (let i = 0; i < ini; i++) cel.push(`<span class="c2-vz"></span>`);
     for (let d = 1; d <= dias; d++) {
       const k = `${this._mes}-${String(d).padStart(2, "0")}`, v = valDia[k] || 0, fut = k > hoje, q = fut || v < 0.004 ? 0 : Math.round(Math.sqrt(v / mx) * 80);
       const ps = Object.entries(porDia[k] || {}).sort((a, c) => c[1] - a[1]).map(([q]) => q);  // quem gastou mais no dia vem primeiro
       cel.push(`<button class="c2-dia${fut ? " fut" : ""}${k === hoje ? " hoje" : ""}${q > 50 ? " forte" : ""}${k === sel ? " sel" : ""}" style="--q:${q}%" data-a="v3-dia" data-k="${k}" ${fut ? "disabled" : ""}
-        aria-label="${d}: ${v > 0.004 ? this._brl(v) : "sem compras"}${ps.length ? `, ${ps.join(", ")}` : ""}"><span class="c2-dcab"><span>${d}</span>${ps.length ? `<span class="c2-pp">${ps.map((p) => `<i style="background:${this._cor(p)}"></i>`).join("")}</span>` : ""}</span>
+        aria-label="${d}: ${v > 0.004 ? this._brl(v) : "sem compras"}${ps.length ? `, ${ps.join(", ")}` : ""}${pend[k] ? `, ${pend[k].length} aguardando o valor` : ""}"><span class="c2-dcab"><span>${d}${pend[k] ? `<i class="c2-pdm" aria-hidden="true">⏳</i>` : ""}</span>${ps.length ? `<span class="c2-pp">${ps.map((p) => `<i style="background:${this._cor(p)}"></i>`).join("")}</span>` : ""}</span>
         ${v > 0.004 ? `<small><span class="cf-vl">${v.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span><span class="cf-vc">${v >= 999.5 ? `${(v / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} mil` : Math.round(v)}</span></small>` : ""}</button>`);
     }
     while (cel.length < 42) cel.push(`<span class="c2-vz"></span>`);  // sempre 6 semanas: a altura não muda de um mês para outro
     const ps = [...new Set(lst.map((l) => l.c.quem))].filter(Boolean);
-    const velho = super._v3Calendario(lst, idx), pop = velho.includes('class="v3-pop"') ? velho.slice(velho.indexOf('<div class="v3-pop"'), velho.lastIndexOf("</section>")) : "";
+    const velho = super._v3Calendario(lst, idx);
+    let pop = velho.includes('class="v3-pop"') ? velho.slice(velho.indexOf('<div class="v3-pop"'), velho.lastIndexOf("</section>")) : "";
+    if (pop && sel && pend[sel]) pop = pop.replace('<div class="v3-vazio">Nenhuma compra neste dia.</div>', "").replace('<div class="v3-pop-l">', `<div class="v3-pop-l">${pend[sel].map((p) => this._c2PendLinha(p)).join("")}`);
     return `<section class="v3-card c2-cal"><div class="v3-hd"><h2>Gastos por dia</h2><span class="c2-quem">${ps.map((p) => `<span><i style="background:${this._cor(p)}"></i>${this._e(p)}</span>`).join("")}</span></div>
       <div class="c2-semana">${C2_SEMANA.map((s) => `<span>${s}</span>`).join("")}</div><div class="c2-dias">${cel.join("")}</div>
-      <div class="c2-esc"><span class="c2-escm">menos</span>${[0, 20, 40, 60, 80].map((q) => `<b style="--q:${q}%"></b>`).join("")}<span>mais</span></div>${pop}</section>`;
+      <div class="c2-esc"><span class="c2-escm">menos</span>${[0, 20, 40, 60, 80].map((q) => `<b style="--q:${q}%"></b>`).join("")}<span>mais</span></div>${pop}${this._c2PendPop()}</section>`;
   }
 
   // ---------------------------------------------------------------- Para onde foi (5 maiores)

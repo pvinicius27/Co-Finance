@@ -2,6 +2,10 @@
 
 Cada versão sai como **Release** no GitHub. O HACS mostra o número da versão (1.0.0, 1.0.1…) e deixa escolher qual instalar: veja [Atualizar ou voltar de versão](README.md#atualizar-ou-voltar-de-versão).
 
+## 1.1.9
+- **⏳ Aguardando o valor:** a compra do Mercado Livre que chegou só pelo e-mail aparece na lista de Compras e no calendário, no dia do pedido, sem valor e fora de todos os totais. Tocando nela: **Enviar a nota fiscal**, **Colar o texto do print** ou **Não comprei**.
+- **A nota fiscal do vendedor completa o pedido:** a nota (PDF ou XML) com o mesmo CNPJ do vendedor do e-mail, em data plausível e com um único pedido possível, entra como a compra do pedido, com o valor da nota. Se a fatura já tinha trazido a cobrança, a nota fica no lugar dela, com o cartão e as parcelas da fatura. Antes, a nota virava outra compra.
+
 ## 1.1.8
 - **Mercado Livre esperando o print aparece no sino:** o pedido lido do e-mail "Você comprou" (sem valor nem cartão) fica em 🔔 › Pedidos para conferir, com o produto, o vendedor e um campo para colar o texto do print de Detalhes da transação (**Ler o print**) ou **Não comprei**. No Android, o texto sai do print pelo Google Lens. Antes, o pedido ficava parado sem aparecer, e o aviso mandava colar o texto num campo que não existia mais.
 - **A fatura completa o pedido sem print:** ao trazer as compras da fatura, a cobrança do Mercado Livre ganha o produto, o vendedor e quem comprou do e-mail, quando há um único pedido possível (mesma loja, até 10 dias) e um única cobrança para ele. Com dúvida, nada muda. O print que chegar depois junta na mesma compra, sem duplicar.

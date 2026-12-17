@@ -393,11 +393,53 @@ def encaixar_nota_nova(db: dict[str, Any], nota: dict[str, Any]) -> dict[str, An
              and (n := _combina(nota, ped, parte))]
     achado = _unica(cands)
     if not achado:
-        return None
+        return _nota_sem_valor(db, nota)
     if achado[0].get("situacao") == "aguardando_pagamento":
         confirmar(db, achado[0], "a nota chegou")
     encaixar(db, nota, *achado)
     return achado[0]
+
+
+def _nota_sem_valor(db: dict[str, Any], nota: dict[str, Any]) -> dict[str, Any] | None:
+    """Mercado Livre esperando o valor (e-mail "Você comprou" sem o print): a nota do vendedor traz o valor. Liga só sem
+    dúvida: o CNPJ do vendedor do e-mail é o da nota, a data é plausível e só há um pedido assim. O pedido vira "pago"
+    com o valor da nota (a fatura liga depois pelo total, como nos outros pedidos). Se a fatura já tinha trazido a
+    cobrança como compra solta, a nota fica no lugar dela, com o cartão e as linhas da fatura."""
+    from .copia import guardar_excluida
+    cn, dn = re.sub(r"\D", "", str((nota.get("loja") or {}).get("cnpj") or "")), _dia(nota.get("emissao"))
+    if nota.get("origem") not in ("nfe", "nfce") or len(cn) != 14 or not dn:
+        return None
+    cands = [ped for ped in db.get("pedidos") or [] if ped.get("situacao") == "aguardando_print" and len(ped.get("partes") or []) == 1
+             and ped["id"] not in (nota.get("fora_do_pedido") or []) and str(ped["partes"][0].get("cnpj") or "")[:8] == cn[:8]
+             and _dia(ped.get("data")) and JANELA_NOTA[0] <= (dn - _dia(ped["data"])).days <= JANELA_NOTA[1]]
+    if len(cands) != 1:
+        return None
+    ped, vp = cands[0], round(float(nota.get("valor_pago") or 0), 2)
+    if vp <= 0:
+        return None
+    parte = ped["partes"][0]
+    parte.update({"compra": nota["id"], "nota": nota["id"], "pago": vp, "produtos": vp})
+    ped.update({"situacao": "pago", "total": vp, "pago": "nota fiscal do vendedor"})
+    nota["pedido"] = {"id": ped["id"], "numero": parte.get("numero"), "loja": ped["loja"]}
+    if ped.get("quem"):
+        nota["quem"] = ped["quem"]
+    if str(ped.get("data") or "")[:10] != str(nota.get("emissao") or "")[:10]:
+        nota["data_compra"] = str(ped["data"])[:10]
+    fc = _compra(db, ped.pop("fatura_compra", None))
+    if fc:  # a fatura já tinha trazido: a nota fica no lugar da compra solta (cartão, parcelas e as linhas da fatura)
+        if fc.get("pagamentos"):
+            nota["pagamentos"] = copy.deepcopy(fc["pagamentos"])
+        linhas = [(fid, i) for fid, i, _ in fb_linhas(fc)]
+        for fid, i in linhas:
+            l = ((db.get("faturas_banco") or {}).get(fid) or {}).get("linhas") or []
+            if i < len(l):
+                l[i]["compra"], l[i]["pedido"] = nota["id"], ped["id"]
+        ped["fatura"] = [[fid, i] for fid, i in linhas]
+        db["compras"].remove(fc)
+        fc["excluida_em"], fc["juntada_na"] = now_iso(), ped["id"]
+        guardar_excluida(db, fc)
+    nota.setdefault("pedido", {})["encaixe"] = {"em": now_iso(), "texto": f"Nota do vendedor do pedido {ped['loja']} de {_ddmm(ped['data'])}: {fmt_brl(vp)}."}
+    return ped
 
 
 def soltar_nota(db: dict[str, Any], ref: dict[str, Any], nota: dict[str, Any] | None) -> None:
