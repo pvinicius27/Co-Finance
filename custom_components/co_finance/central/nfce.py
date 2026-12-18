@@ -142,6 +142,25 @@ def ler_tributos(t: str) -> float | None:
     return num(m[1]) if m else None
 
 
+def conferir_chave(chave: str, cnpj: str, numero: str, serie: str, emissao: str | None) -> None:
+    """A página que a SEFAZ devolveu é mesmo a nota do QR Code? A chave traz o mês (AAMM), o CNPJ, a série e o
+    número; se algum que a página mostra não bater, a SEFAZ entregou outro cupom e nada é gravado."""
+    if not re.fullmatch(r"\d{44}", chave or ""):
+        return
+    difere = []
+    if len(cnpj) == 14 and cnpj != chave[6:20]:
+        difere.append("loja")
+    if numero and int(numero) != int(chave[25:34]):
+        difere.append("número")
+    if serie and int(serie) != int(chave[22:25]):
+        difere.append("série")
+    if emissao and emissao[2:4] + emissao[5:7] != chave[2:6]:
+        difere.append("data")
+    if difere:
+        raise Falha("A SEFAZ devolveu outro cupom, não o do QR Code (" + ", ".join(difere) + " não batem). "
+                    "Nada foi gravado. Tente de novo daqui a pouco.")
+
+
 def ler_nota(h: str, chave: str) -> dict[str, Any]:
     # Corta os dados do consumidor antes de qualquer coisa (não gravar nome/CPF/endereço).
     h = re.sub(r"(?s)<h4>\s*Consumidor\s*</h4>.*?</ul>", "", h)
@@ -197,6 +216,7 @@ def ler_nota(h: str, chave: str) -> dict[str, Any]:
     if not itens or valor_pagar is None:
         raise Falha("Abri o cupom, mas não consegui ler os itens. Me avise para eu ajustar a leitura.")
 
+    conferir_chave(chave, cnpj, numero, serie, emissao)
     soma = round(sum(i["total"] or 0 for i in itens), 2)
     return {
         "loja": {"nome": loja_nome, "cnpj": cnpj, "cidade": cidade, "uf": uf},

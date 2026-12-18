@@ -2,6 +2,10 @@
 
 Cada versão sai como **Release** no GitHub. O HACS mostra o número da versão (1.0.0, 1.0.1…) e deixa escolher qual instalar: veja [Atualizar ou voltar de versão](README.md#atualizar-ou-voltar-de-versão).
 
+## 1.2.7 — Cupom conferido com o QR Code
+
+- **Cupom (NFC-e):** antes de gravar, o CoFinance confere se a nota que a SEFAZ devolveu é a do QR Code (loja, número, série e mês, que vêm na chave). Se não bater, nada é gravado e aparece no sino "A SEFAZ devolveu outro cupom". Antes, uma resposta errada da SEFAZ podia gravar a compra de outro cupom.
+
 ## 1.2.6 — Fatura do Banco do Brasil no formato novo
 
 - **Banco do Brasil:** lê o formato novo da fatura (dez/2026, o PDF que chega por e-mail), com "Resumo da fatura" e o total em "Total R$". Antes dava "Abri a fatura, mas não achei o vencimento ou o total". O formato antigo continua sendo lido.

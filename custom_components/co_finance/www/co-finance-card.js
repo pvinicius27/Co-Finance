@@ -9369,7 +9369,7 @@ registrarCartoes({ layouts: { mercadopagov: (p) => p.pecas(FICHAS_MERCADOPAGO[p.
 const BaseNova = ComprasCard;  // mesmo arquivo
 // CARTOES: incluído acima (codigo/cartoes/)
 
-const V3_VERSION = "1.2.6";  // a versão da integração (rodapé)
+const V3_VERSION = "1.2.7";  // a versão da integração (rodapé)
 const V3_MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
 const V3_SEMANA = ["S", "T", "Q", "Q", "S", "S", "D"];  // começa na segunda
 const V3_ESCURO = "compras-v3:escuro";

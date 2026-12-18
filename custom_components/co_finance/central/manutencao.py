@@ -10,7 +10,7 @@ from .config import NOTAS_DIR
 from .base import Falha, nome_loja, now_iso
 from .dados import file_lock, load_db, save_db
 from .pagamentos import nome_bandeira
-from .nfce import aplicar_detalhada, aplicar_pagamentos, baixar_nota, ler_detalhada, ler_pagamentos_detalhada
+from .nfce import aplicar_detalhada, aplicar_pagamentos, baixar_nota, ler_detalhada, ler_nota, ler_pagamentos_detalhada
 from .copia import ANEXO_TIPOS, anexo_de, salvar_copia, tem_copia
 from .nfe import ler_portal_nfe, ler_xml_nfe
 
@@ -129,6 +129,7 @@ def completar_notas(p: dict[str, Any]) -> dict[str, Any]:
             time.sleep(4)  # sem pressa com a SEFAZ
         try:
             danfe, det = baixar_nota(c["chave"], c["link"])
+            ler_nota(danfe, c["chave"])  # confere se a SEFAZ devolveu a nota certa
         except Falha:
             continue
         feitas += salvar_copia(c["chave"], danfe, det, "QR Code")
