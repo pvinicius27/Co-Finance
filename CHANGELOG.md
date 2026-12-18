@@ -2,6 +2,9 @@
 
 Cada versão sai como **Release** no GitHub. O HACS mostra o número da versão (1.0.0, 1.0.1…) e deixa escolher qual instalar: veja [Atualizar ou voltar de versão](README.md#atualizar-ou-voltar-de-versão).
 
+## 1.2.2
+- **Cartões do Mercado Pago:** dois desenhos novos em ⚙ › Cartões › modelo, desenhados a partir da foto: **Mercado Pago Visa (preto)** e **Mercado Pago Visa Virtual**.
+
 ## 1.2.1
 - **Correção urgente:** a 1.2.0 não carregava (erro ao iniciar a integração). Corrigido; nada muda nos dados.
 
