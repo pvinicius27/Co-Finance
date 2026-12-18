@@ -153,7 +153,8 @@ class Ponte:
                 remetente, assunto = str(msg.get("sender") or ""), str(msg.get("subject") or "")
                 anexo = _anexo_fatura(assunto, msg.get("parts"))
                 if anexo:  # fatura de cartão em PDF: guarda para o sino pedir a senha
-                    await self._fatura_email(entrada, uid, anexo, remetente, assunto, str(msg.get("date") or ""))
+                    await self._fatura_email(entrada, uid, anexo, remetente, assunto, str(msg.get("date") or ""),
+                                             _texto(str(msg.get("text") or ""))[:3000])
                     continue
                 corpo = _texto(str(msg.get("text") or ""))
                 if len(corpo) <= 50 or not _parece_pedido(remetente, assunto, corpo):
@@ -173,10 +174,12 @@ class Ponte:
                 if eu or st != "repetido":
                     self.diario(f"Pedido por e-mail: {r.get('mensagem', '')}")
 
-    async def _fatura_email(self, entrada: str, uid: int, anexo: tuple[str, str], remetente: str, assunto: str, quando: str) -> None:
+    async def _fatura_email(self, entrada: str, uid: int, anexo: tuple[str, str], remetente: str, assunto: str, quando: str,
+                            texto: str = "") -> None:
         """Fatura de cartão em PDF no e-mail: a Central decide se é fatura e se ainda falta; o anexo vem pela ação
         imap.fetch_part (Home Assistant 2025 em diante) e fica guardado como veio (com senha ou não)."""
-        base = {"acao": "fatura_email_guardar", "remetente": remetente, "assunto": assunto, "quando": quando, "arquivo": anexo[1]}
+        base = {"acao": "fatura_email_guardar", "remetente": remetente, "assunto": assunto, "quando": quando, "arquivo": anexo[1],
+                "texto": texto}
         if (await self.rodar(base)).get("status") != "pedir":
             return
         if not self.hass.services.has_service("imap", "fetch_part"):

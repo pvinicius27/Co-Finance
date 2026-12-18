@@ -2,6 +2,11 @@
 
 Cada versão sai como **Release** no GitHub. O HACS mostra o número da versão (1.0.0, 1.0.1…) e deixa escolher qual instalar: veja [Atualizar ou voltar de versão](README.md#atualizar-ou-voltar-de-versão).
 
+## 1.2.4 — Banco e dica da senha na fatura do e-mail
+
+- **Fatura que chega por e-mail:** o nome do banco no sino agora também é procurado no texto do e-mail. Antes, e-mail encaminhado (Fwd:) aparecia só como "Cartão". Vale para as faturas que chegarem daqui em diante.
+- **Dica da senha:** o campo de senha no sino mostra o que o e-mail do banco diz da senha, em quantidade de dígitos (ex.: "Senha do PDF — 5 primeiros dígitos"; "11 dígitos" quando é o CPF inteiro). Nada do CPF é guardado, só a regra.
+
 ## 1.2.3 — Fatura do cartão pelo e-mail (com senha)
 
 - **Fatura em PDF que chega por e-mail:** e-mail de fatura de cartão com o PDF anexo, na caixa que o CoFinance lê (⚙ › Pedidos online), vai para o sino (🔔 › Faturas que chegaram por e-mail) e avisa no celular.

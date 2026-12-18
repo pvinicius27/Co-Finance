@@ -5620,7 +5620,7 @@ class ComprasCard extends HTMLElement {
         <div class="fs">O PDF do banco chegou no e-mail do CoFinance. Se pedir senha, digite a do PDF (o banco diz qual é no e-mail) e toque em Ler a fatura. A senha não fica gravada.</div>
         ${pd.faturasEmail.slice().reverse().map((x) => `<div class="apl"><div style="min-width:0;flex:1"><b>💳 ${this._e(x.banco)}</b>
           <div class="fs">${this._dataCurta(x.em)} ${this._e(String(x.em).slice(11, 16))}${x.assunto ? ` · ${this._e(x.assunto)}` : ""}</div>
-          ${x.protegida ? `<input class="fe-senha" id="fe-senha-${this._e(x.id)}" type="password" autocomplete="off" placeholder="Senha do PDF" aria-label="Senha do PDF da fatura ${this._e(x.banco)}">` : ""}</div>
+          ${x.protegida ? `<input class="fe-senha" id="fe-senha-${this._e(x.id)}" type="password" autocomplete="off" placeholder="Senha do PDF${x.dica ? ` — ${this._e(x.dica)}` : ""}" aria-label="Senha do PDF da fatura ${this._e(x.banco)}${x.dica ? `: ${this._e(x.dica)}` : ""}">` : ""}</div>
           <span><button class="btn prim" data-a="fe-ler" data-k="${this._e(x.id)}"${this._feLendo ? " disabled" : ""}>${this._feLendo === x.id ? "Lendo…" : "Ler a fatura"}</button><button class="btn" data-a="fe-descartar" data-k="${this._e(x.id)}">Descartar</button></span></div>`).join("")}</section>` : ""}
       ${(pd.naoLidas || []).length ? `<section><div class="h"><h2>Não consegui ler</h2><small>${pd.naoLidas.length}</small></div>
         <div class="fs">Chegou pelo celular, mas não foi lido. Está guardado: Tentar de novo lê outra vez sem mandar de novo; Descartar tira daqui.</div>
@@ -7169,7 +7169,7 @@ class ComprasCard extends HTMLElement {
     .cartlin label{display:grid;gap:3px;font-size:12px;color:var(--c-sub)}.cartlin .fs{grid-column:1/-1}
     .cartlin select,.cartlin input{font:inherit;font-size:13.5px;padding:5px;border:1px solid var(--c-linha);border-radius:8px;background:var(--c-fundo);color:var(--c-txt);min-width:0}
     .cobr{font-size:13px;color:var(--c-sub)}.cobr b{color:var(--c-txt)}
-    .fe-senha{display:block;width:100%;max-width:280px;margin-top:6px;box-sizing:border-box}
+    .fe-senha{display:block;width:100%;max-width:340px;margin-top:6px;box-sizing:border-box}
     .apl{display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap;padding:8px 0;border-top:1px solid var(--c-linha)}.apl>span{display:flex;gap:8px}
     .mu-compra{font-size:14px;margin:2px 0}.mu-em{opacity:.7;font-size:12px}
     .pgsalvar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:6px 0}
@@ -9369,7 +9369,7 @@ registrarCartoes({ layouts: { mercadopagov: (p) => p.pecas(FICHAS_MERCADOPAGO[p.
 const BaseNova = ComprasCard;  // mesmo arquivo
 // CARTOES: incluído acima (codigo/cartoes/)
 
-const V3_VERSION = "1.2.3";  // a versão da integração (rodapé)
+const V3_VERSION = "1.2.4";  // a versão da integração (rodapé)
 const V3_MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
 const V3_SEMANA = ["S", "T", "Q", "Q", "S", "S", "D"];  // começa na segunda
 const V3_ESCURO = "compras-v3:escuro";

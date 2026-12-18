@@ -35,18 +35,47 @@ def _sem_acento(s: str) -> str:
 
 
 def _banco(texto: str) -> str:
-    t = _sem_acento(texto)
-    return next((nome for rx, nome in _BANCOS if re.search(rx, t)), "")
+    """O banco que aparece primeiro no texto (no e-mail encaminhado, o remetente original vem logo no começo)."""
+    t, achados = _sem_acento(texto), []
+    for rx, nome in _BANCOS:
+        m = re.search(rx, t)
+        if m:
+            achados.append((m.start(), nome))
+    return min(achados)[1] if achados else ""
 
 
-def parece_fatura(remetente: str, assunto: str, arquivo: str) -> bool:
+def parece_fatura(remetente: str, assunto: str, arquivo: str, texto: str = "") -> bool:
     """E-mail de fatura de cartão: fala em fatura (assunto ou nome do PDF) e é de cartão ou de banco. Conta de luz ou
     de água também chega como "fatura", mas sem cartão nem banco no remetente e no assunto."""
     t = _sem_acento(f"{assunto} {arquivo}")
     if "fatura" not in t:
         return False
-    tudo = _sem_acento(f"{remetente} {assunto} {arquivo}")
+    tudo = _sem_acento(f"{remetente} {assunto} {arquivo} {texto[:3000]}")
     return bool(re.search(_CARTAO, tudo) or _banco(tudo))
+
+
+_NUMEROS = {"quatro": 4, "cinco": 5, "seis": 6, "sete": 7, "oito": 8, "onze": 11}
+
+
+def dica_senha(texto: str) -> str:
+    """O que o e-mail diz da senha do PDF, só em quantidade de dígitos: "5 primeiros dígitos", "11 dígitos" (CPF inteiro).
+    Nada do CPF em si: só a regra que o banco escreve no e-mail."""
+    t = re.sub(r"\s+", " ", _sem_acento(texto))
+    for m in re.finditer(r"senha", t):
+        w = t[max(0, m.start() - 60):m.start() + 260]
+        n = re.search(r"\b(\d{1,2}|quatro|cinco|seis|sete|oito|onze) (primeiros |ultimos )?(digitos|numeros|caracteres)", w) \
+            or re.search(r"\b(primeiros|ultimos) (\d{1,2}|quatro|cinco|seis|sete|oito|onze) (digitos|numeros|caracteres)", w)
+        if n:
+            g = n.groups()
+            qtd, lado = (g[0], g[1]) if g[0] not in ("primeiros", "ultimos") else (g[1], g[0])
+            qtd = int(qtd) if qtd.isdigit() else _NUMEROS[qtd]
+            lado = (lado or "").strip()
+            if 3 <= qtd <= 11:  # quase sempre do CPF (não precisa dizer); do cartão, diz
+                cartao = " do cartão" if re.match(r" (do|de seu|do seu) cartao", w[n.end():n.end() + 20]) else ""
+                return f"{qtd} {'primeiros ' if lado == 'primeiros' else 'últimos ' if lado == 'ultimos' else ''}dígitos{cartao}"
+        if "cpf" in w:  # "a senha é o seu CPF (somente números)": o CPF inteiro
+            return "11 dígitos"
+    return ""
 
 
 def chave(remetente: str, assunto: str, quando: str) -> str:
@@ -58,11 +87,12 @@ def _arquivo(fid: str):
 
 
 def fatura_email_guardar(p: dict[str, Any]) -> dict[str, Any]:
-    """Da integração: {remetente, assunto, quando, arquivo, conteudo?: base64 do PDF}.
+    """Da integração: {remetente, assunto, quando, arquivo, texto (começo do corpo, só para achar o banco), conteudo?: base64 do PDF}.
     Sem conteudo: só pergunta se esse e-mail ainda precisa ser baixado (status "pedir" | "repetida" | "ignorado")."""
     remetente, assunto = str(p.get("remetente") or ""), str(p.get("assunto") or "")
     quando, arquivo = str(p.get("quando") or ""), re.sub(r"[\\/]+", "/", str(p.get("arquivo") or "")).split("/")[-1][:120]
-    if not parece_fatura(remetente, assunto, arquivo):
+    texto = str(p.get("texto") or "")[:3000]  # não é guardado
+    if not parece_fatura(remetente, assunto, arquivo, texto):
         return {"ok": True, "status": "ignorado"}
     ch = chave(remetente, assunto, quando)
     with file_lock():
@@ -77,12 +107,12 @@ def fatura_email_guardar(p: dict[str, Any]) -> dict[str, Any]:
         raise Falha("O anexo da fatura veio num formato que não consegui abrir.") from e
     if not pdf.startswith(b"%PDF") or len(pdf) > TAMANHO_MAX:
         raise Falha("O anexo da fatura não é um PDF que eu consiga ler.")
-    banco = _banco(f"{remetente} {assunto} {arquivo}") or "Cartão"
+    banco = _banco(f"{remetente} {assunto} {arquivo}") or _banco(texto) or "Cartão"
     fid = f"fe{datetime.now():%Y%m%d%H%M%S%f}"
     PASTA.mkdir(parents=True, exist_ok=True)
     _arquivo(fid).write_bytes(pdf)
     item = {"id": fid, "em": now_iso(), "banco": banco, "assunto": assunto[:140], "arquivo": arquivo or f"fatura-{fid}.pdf",
-            "protegida": b"/Encrypt" in pdf}
+            "protegida": b"/Encrypt" in pdf, "dica": dica_senha(texto)}
     with file_lock():
         db = load_db()
         vistas = db.setdefault("faturas_email_vistas", [])
