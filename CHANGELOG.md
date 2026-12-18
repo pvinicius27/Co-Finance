@@ -2,6 +2,12 @@
 
 Cada versão sai como **Release** no GitHub. O HACS mostra o número da versão (1.0.0, 1.0.1…) e deixa escolher qual instalar: veja [Atualizar ou voltar de versão](README.md#atualizar-ou-voltar-de-versão).
 
+## 1.2.3 — Fatura do cartão pelo e-mail (com senha)
+
+- **Fatura em PDF que chega por e-mail:** e-mail de fatura de cartão com o PDF anexo, na caixa que o CoFinance lê (⚙ › Pedidos online), vai para o sino (🔔 › Faturas que chegaram por e-mail) e avisa no celular.
+- **PDF com senha:** digite a senha no sino e toque em **Ler a fatura**. O PDF abre no navegador e entra na leitura de fatura de sempre. A senha não fica gravada.
+- Precisa do Home Assistant 2025 ou mais novo (ação `imap.fetch_part`, da integração IMAP).
+
 ## 1.2.2
 - **Cartões do Mercado Pago:** dois desenhos novos em ⚙ › Cartões › modelo, desenhados a partir da foto: **Mercado Pago Visa (preto)** e **Mercado Pago Visa Virtual**.
 

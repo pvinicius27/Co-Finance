@@ -151,6 +151,10 @@ class Ponte:
                     continue
                 eu = uid == ultimo
                 remetente, assunto = str(msg.get("sender") or ""), str(msg.get("subject") or "")
+                anexo = _anexo_fatura(assunto, msg.get("parts"))
+                if anexo:  # fatura de cartão em PDF: guarda para o sino pedir a senha
+                    await self._fatura_email(entrada, uid, anexo, remetente, assunto, str(msg.get("date") or ""))
+                    continue
                 corpo = _texto(str(msg.get("text") or ""))
                 if len(corpo) <= 50 or not _parece_pedido(remetente, assunto, corpo):
                     continue
@@ -168,6 +172,36 @@ class Ponte:
                                       id=r.get("id", ""), pedido=r.get("pedido", ""))
                 if eu or st != "repetido":
                     self.diario(f"Pedido por e-mail: {r.get('mensagem', '')}")
+
+    async def _fatura_email(self, entrada: str, uid: int, anexo: tuple[str, str], remetente: str, assunto: str, quando: str) -> None:
+        """Fatura de cartão em PDF no e-mail: a Central decide se é fatura e se ainda falta; o anexo vem pela ação
+        imap.fetch_part (Home Assistant 2025 em diante) e fica guardado como veio (com senha ou não)."""
+        base = {"acao": "fatura_email_guardar", "remetente": remetente, "assunto": assunto, "quando": quando, "arquivo": anexo[1]}
+        if (await self.rodar(base)).get("status") != "pedir":
+            return
+        if not self.hass.services.has_service("imap", "fetch_part"):
+            _LOG.warning("CoFinance: este Home Assistant não tem a ação imap.fetch_part; a fatura do e-mail não foi baixada")
+            return
+        try:
+            r = await self.hass.services.async_call("imap", "fetch_part", {"entry": entrada, "uid": str(uid), "part": anexo[0]},
+                                                    blocking=True, return_response=True) or {}
+        except Exception as e:  # noqa: BLE001
+            _LOG.warning("CoFinance: não consegui baixar o PDF da fatura do e-mail (%s)", e)
+            return
+        if str(r.get("content_transfer_encoding") or "").lower() != "base64":
+            _LOG.warning("CoFinance: o PDF da fatura do e-mail veio num formato que não sei abrir")
+            return
+        res = await self.rodar({**base, "arquivo": str(r.get("filename") or anexo[1]), "conteudo": str(r.get("part_data") or "")})
+        if res.get("status") != "nova":
+            if not res.get("ok", True):
+                self.diario(f"Fatura por e-mail: {res.get('mensagem', 'não consegui guardar')}")
+            return
+        try:
+            await self.hass.services.async_call("imap", "seen", {"entry": entrada, "uid": str(uid)}, blocking=True)
+        except Exception:  # noqa: BLE001
+            pass
+        await self.avisar(tipo="fatura_email", id=res.get("id", ""), banco=res.get("banco", ""), protegida=res.get("protegida", False))
+        self.diario(f"Fatura por e-mail: {res.get('mensagem', '')}")
 
     # ---------------------------------------------------------------- pagamento pelo telefone no Android (sensor "Última notificação")
     async def notificacao_android(self, ev: Event) -> None:
@@ -305,6 +339,21 @@ def _texto(html: str) -> str:
     t = re.sub(r"<[^>]+>", " ", t)
     t = re.sub(r"[ \t\r\u00a0]+", " ", t)
     return re.sub(r"\n( ?\n)+", "\n", t)
+
+
+def _anexo_fatura(assunto: str, partes: Any) -> tuple[str, str] | None:
+    """(parte, nome) do PDF de um e-mail que fala em fatura (no assunto ou no nome do PDF); a Central confirma se é de cartão."""
+    if not isinstance(partes, dict):
+        return None
+    for chave, info in partes.items():
+        if not isinstance(info, dict):
+            continue
+        nome = str(info.get("filename") or "")
+        if str(info.get("content_type") or "").lower() != "application/pdf" and not nome.lower().endswith(".pdf"):
+            continue
+        if "fatura" in unicodedata.normalize("NFD", f"{assunto} {nome}").lower():
+            return str(chave), nome
+    return None
 
 
 def _parece_pedido(remetente: str, assunto: str, corpo: str) -> bool:

@@ -1656,6 +1656,10 @@ function instalarFinancas(Classe) {
       <div class="fpd-st${caixa ? " ok" : ""}">${caixa ? `✓ Lendo a caixa <b>${this._e(caixa)}</b> <small>(integração IMAP)</small> <button class="lnk" data-a="f-pd-caixa" data-k="">desligar</button>` : "Ainda não ligado: siga o passo a passo abaixo."}</div>
       <span class="fs">Chegou o e-mail da loja na caixa que o Home Assistant lê, a compra entra sozinha e avisa no celular. Quem comprou sai do cartão do e-mail (quem usa aquele final em ⚙ › Cartões);
         cartão que não está cadastrado vai para o sino perguntar se é de vocês.</span>
+      <span class="fs" style="margin-top:8px"><b>Faturas do cartão em PDF:</b> e-mail de fatura de banco com o PDF anexo que chegar nessa caixa vai para o sino
+        (🔔 › Faturas que chegaram por e-mail). Se o PDF tiver senha, digite lá e toque em Ler a fatura: a senha não fica gravada. Para elas chegarem,
+        encaminhe também os e-mails das faturas para essa caixa (no Gmail: um filtro com ${cp("fatura")} no Assunto e o banco em De › Encaminhar para).
+        No caminho B, a pesquisa IMAP precisa incluir o banco, além da loja.</span>
       <details class="fpd-como"${caixa && !ca ? "" : " open"}><summary>Como ligar o automático (passo a passo)</summary>
         <p class="fs">Primeiro, escolha a caixa que o Home Assistant vai ler; aí aparecem só os passos daquele caminho. Leva uns 10 minutos, uma vez só.
           Para copiar qualquer trecho: arraste o mouse (no celular, segure o dedo) e copie.</p>
@@ -2195,10 +2199,10 @@ function instalarFinancas(Classe) {
 
   // PDF → linhas [página, x, y, texto] com o pdf.js (o mesmo leitor do Firefox), aqui no navegador. Só o texto vai
   // para o HA, que tira os lançamentos e descarta o resto (nome, CPF, endereço, limite, código de barras).
-  P._finPdfLinhas = async function (file) {
+  P._finPdfLinhas = async function (file, senha) {
     const pdfjs = await import(new URL("./pdfjs/pdf.min.mjs", import.meta.url).href);
     pdfjs.GlobalWorkerOptions.workerSrc = new URL("./pdfjs/pdf.worker.min.mjs", import.meta.url).href;
-    const doc = await pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()), isEvalSupported: false, verbosity: 0 }).promise;
+    const doc = await pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()), isEvalSupported: false, verbosity: 0, ...(senha ? { password: senha } : {}) }).promise;
     const out = [], fecha = (c) => { if (c && c.t.trim()) out.push([c.p, Math.round(c.x), Math.round(c.y), c.t.trim()]); };
     try {
       for (let p = 1; p <= doc.numPages; p++) {
@@ -2218,6 +2222,48 @@ function instalarFinancas(Classe) {
     return out;
   };
 
+  // as linhas do PDF → o HA (em pedaços, se for grande), que lê a fatura e devolve a mensagem
+  P._finFatEnviar = async function (nome, linhas, det) {
+    const by = new TextEncoder().encode(JSON.stringify(linhas));
+    let bin = "";
+    for (let i = 0; i < by.length; i += 0x8000) bin += String.fromCharCode(...by.subarray(i, i + 0x8000));
+    const b64 = btoa(bin), partes = b64.match(/[\s\S]{1,30000}/g) || [""];
+    if (partes.length === 1) return this._api({ acao: "fatura_ler", arquivo: nome, conteudo: b64, detalhar: det });
+    const envio = `fatura${Date.now()}`;
+    let r = null;
+    for (let p = 1; p <= partes.length; p++) r = await this._api({ acao: "pedaco", para: "fatura", envio, n: p, total: partes.length, dados: partes[p - 1], arquivo: nome, detalhar: det });
+    return r;
+  };
+
+  // fatura que chegou por e-mail (sino): baixa o PDF guardado no HA, abre aqui com a senha digitada (não fica gravada)
+  // e entra na leitura de sempre; lida, sai do sino
+  P._finFatEmail = async function (id) {
+    const x = (this._dados?.faturas_email || []).find((y) => y.id === id);
+    if (!x || this._feLendo) return;
+    const campo = this.shadowRoot.getElementById(`fe-senha-${id}`), senha = campo?.value || "";
+    if (x.protegida && !senha) { this._aviso = `⚠ Digite a senha do PDF da fatura ${x.banco} e toque em Ler a fatura.`; return this._render(); }
+    this._feLendo = id; this._aviso = `Abrindo a fatura ${x.banco}…`; this._render();
+    try {
+      let b64 = "", n = 1, total = 1;
+      do { const r = await this._api({ acao: "fatura_email", id, decisao: "baixar", parte: n }); b64 += r.dados || ""; total = r.total || 1; n++; } while (n <= total);
+      const bin = atob(b64), by = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) by[i] = bin.charCodeAt(i);
+      let linhas;
+      try { linhas = await this._finPdfLinhas(new Blob([by], { type: "application/pdf" }), senha); }
+      catch (e) {
+        if (e?.name !== "PasswordException") throw e;
+        this._aviso = e.code === 2 ? `⚠ Senha errada para a fatura ${x.banco}. Confira e tente de novo.` : `⚠ O PDF da fatura ${x.banco} pede senha: digite e toque em Ler a fatura.`;
+        return;
+      }
+      const r = await this._finFatEnviar(x.arquivo, linhas, this._fFatDet ?? true);
+      await this._api({ acao: "fatura_email", id, decisao: "lida" });
+      this._aviso = r?.mensagem || `Fatura ${x.banco} lida.`;
+      try { this._fFin = await this._api({ acao: "financeiro" }); this._fLinhasDe = null; } catch (_) { /* segue */ }
+      await this._carregar(true);
+    } catch (e) { this._aviso = "⚠ " + (e.message || e); }
+    finally { this._feLendo = null; this._render(); }
+  };
+
   P._finFatLer = async function (files) {
     const pdfs = [...(files || [])].filter((f) => /\.pdf$/i.test(f.name) || f.type === "application/pdf");
     if (!this._fFat) return;
@@ -2231,17 +2277,7 @@ function instalarFinancas(Classe) {
       const f = novos[n];
       this._fFat = { ...this._fFat, lendo: { i: n + 1, n: novos.length, nome: f.name }, log }; this._render();
       try {
-        const json = JSON.stringify(await this._finPdfLinhas(f));
-        const by = new TextEncoder().encode(json);
-        let bin = "";
-        for (let i = 0; i < by.length; i += 0x8000) bin += String.fromCharCode(...by.subarray(i, i + 0x8000));
-        const b64 = btoa(bin), partes = b64.match(/[\s\S]{1,30000}/g) || [""];
-        let r = null;
-        if (partes.length === 1) r = await this._api({ acao: "fatura_ler", arquivo: f.name, conteudo: b64, detalhar: det });
-        else {
-          const envio = `fatura${Date.now()}`;
-          for (let p = 1; p <= partes.length; p++) r = await this._api({ acao: "pedaco", para: "fatura", envio, n: p, total: partes.length, dados: partes[p - 1], arquivo: f.name, detalhar: det });
-        }
+        const r = await this._finFatEnviar(f.name, await this._finPdfLinhas(f), det);
         log.push({ txt: r?.mensagem || `${f.name}: lida.` });
       } catch (e) { log.push({ txt: `${f.name}: ${e.message || e}`, erro: true }); }
     }
@@ -5487,7 +5523,7 @@ class ComprasCard extends HTMLElement {
     const root = this.shadowRoot, dlg = root?.querySelector("dialog.folha"), jan = this._qualJanela();
     const r = { jan, campos: {}, foco: null, rolagem: dlg ? dlg.scrollTop : 0 };
     if (!root) return r;
-    root.querySelectorAll("input[type=text],input[type=search],input:not([type]),input[type=number],textarea").forEach((el) => {
+    root.querySelectorAll("input[type=text],input[type=search],input:not([type]),input[type=number],input[type=password],textarea").forEach((el) => {
       const k = this._chaveCampo(el);
       if (k && el.value !== el.defaultValue) r.campos[k] = el.value;
     });
@@ -5554,9 +5590,10 @@ class ComprasCard extends HTMLElement {
     const mudancas = this._dados?.mudancas || [];
     const parados = this._dados?.pedidos_parados || [];  // pedido de loja online sem a confirmação do pagamento há dias
     const emParte = this._fFin?.pagas_em_parte || [];  // fatura marcada paga inteira, mas o banco recebeu menos
+    const faturasEmail = this._dados?.faturas_email || [];  // fatura do cartão que chegou por e-mail (PDF, às vezes com senha)
     const naoLidas = this._dados?.nao_lidas || [];  // o que chegou pelo celular e não foi lido (print, cupom)
-    return { reemb, semForma, naoFecha, semCartao, vencendo, applepay, mudancas, parados, emParte, naoLidas,
-      total: naoLidas.length + reemb.length + semForma.length + naoFecha.length + semCartao.length + vencendo.length + applepay.length + mudancas.length + parados.length + emParte.length };
+    return { reemb, semForma, naoFecha, semCartao, vencendo, applepay, mudancas, parados, emParte, naoLidas, faturasEmail,
+      total: faturasEmail.length + naoLidas.length + reemb.length + semForma.length + naoFecha.length + semCartao.length + vencendo.length + applepay.length + mudancas.length + parados.length + emParte.length };
   }
 
   // Observação da compra sem nota, quando diz algo além do item (e não é o texto automático do Apple Pay)
@@ -5579,6 +5616,12 @@ class ComprasCard extends HTMLElement {
         ${pd.emParte.map((x) => `<div class="apl"><div><b>${this._e(x.cartao)} · fatura de ${this._dataCurta(x.vence + "T12:00")}</b>
           <div class="fs">Marcada como paga (${this._brl(x.total)}), mas a fatura seguinte mostra que o banco recebeu <b>${this._brl(x.pago)}</b>${x.pago_em ? ` em ${this._dataCurta(String(x.pago_em).slice(0, 10) + "T12:00")}` : ""}. Ficaram <b>${this._brl(x.sobra)}</b>, que voltaram na fatura de ${this._dataCurta(x.fatura_vence + "T12:00")}${x.encargos ? ` com ${this._brl(x.encargos)} de encargos` : ""}.</div></div>
           <span><button class="btn prim" data-a="fp-corrigir" data-k="${this._e(x.id)}" data-v="${x.pago}" data-em="${this._e(String(x.pago_em || "").slice(0, 10))}">Corrigir para paga parcial</button><button class="btn" data-a="fp-ok" data-k="${this._e(x.id)}">Está certo</button></span></div>`).join("")}</section>` : ""}
+      ${(pd.faturasEmail || []).length ? `<section><div class="h"><h2>Faturas que chegaram por e-mail</h2><small>${pd.faturasEmail.length}</small></div>
+        <div class="fs">O PDF do banco chegou no e-mail do CoFinance. Se pedir senha, digite a do PDF (o banco diz qual é no e-mail) e toque em Ler a fatura. A senha não fica gravada.</div>
+        ${pd.faturasEmail.slice().reverse().map((x) => `<div class="apl"><div style="min-width:0;flex:1"><b>💳 ${this._e(x.banco)}</b>
+          <div class="fs">${this._dataCurta(x.em)} ${this._e(String(x.em).slice(11, 16))}${x.assunto ? ` · ${this._e(x.assunto)}` : ""}</div>
+          ${x.protegida ? `<input class="fe-senha" id="fe-senha-${this._e(x.id)}" type="password" autocomplete="off" placeholder="Senha do PDF" aria-label="Senha do PDF da fatura ${this._e(x.banco)}">` : ""}</div>
+          <span><button class="btn prim" data-a="fe-ler" data-k="${this._e(x.id)}"${this._feLendo ? " disabled" : ""}>${this._feLendo === x.id ? "Lendo…" : "Ler a fatura"}</button><button class="btn" data-a="fe-descartar" data-k="${this._e(x.id)}">Descartar</button></span></div>`).join("")}</section>` : ""}
       ${(pd.naoLidas || []).length ? `<section><div class="h"><h2>Não consegui ler</h2><small>${pd.naoLidas.length}</small></div>
         <div class="fs">Chegou pelo celular, mas não foi lido. Está guardado: Tentar de novo lê outra vez sem mandar de novo; Descartar tira daqui.</div>
         ${pd.naoLidas.slice().reverse().map((x) => `<div class="apl"><div><b>${this._e(x.nome)}</b>
@@ -6836,6 +6879,8 @@ class ComprasCard extends HTMLElement {
       const k = el.getAttribute("data-k"), item = [...this.shadowRoot.querySelectorAll("input.apitem")].find((x) => x.dataset.k === k)?.value || "";
       this._acao({ acao: "applepay_decidir", id: k, decisao: a === "ap-lancar" ? "lancar" : "cupom", item });
     }
+    else if (a === "fe-ler") this._finFatEmail(el.getAttribute("data-k"));
+    else if (a === "fe-descartar") this._acao({ acao: "fatura_email", id: el.getAttribute("data-k"), decisao: "descartar" });
     else if (a === "nl-repetir" || a === "nl-descartar") this._acao({ acao: "nao_lida", id: el.getAttribute("data-k"), decisao: a === "nl-repetir" ? "repetir" : "descartar" });
     else if (a === "pdp-ler") {  // sino › Mercado Livre: o texto do print colado (Android: Google Lens)
       const id = el.getAttribute("data-k"), ta = [...this.shadowRoot.querySelectorAll(".pdp-txt")].find((x) => x.getAttribute("data-k") === id);
@@ -7124,6 +7169,7 @@ class ComprasCard extends HTMLElement {
     .cartlin label{display:grid;gap:3px;font-size:12px;color:var(--c-sub)}.cartlin .fs{grid-column:1/-1}
     .cartlin select,.cartlin input{font:inherit;font-size:13.5px;padding:5px;border:1px solid var(--c-linha);border-radius:8px;background:var(--c-fundo);color:var(--c-txt);min-width:0}
     .cobr{font-size:13px;color:var(--c-sub)}.cobr b{color:var(--c-txt)}
+    .fe-senha{display:block;width:100%;max-width:280px;margin-top:6px;box-sizing:border-box}
     .apl{display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap;padding:8px 0;border-top:1px solid var(--c-linha)}.apl>span{display:flex;gap:8px}
     .mu-compra{font-size:14px;margin:2px 0}.mu-em{opacity:.7;font-size:12px}
     .pgsalvar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:6px 0}
@@ -9323,7 +9369,7 @@ registrarCartoes({ layouts: { mercadopagov: (p) => p.pecas(FICHAS_MERCADOPAGO[p.
 const BaseNova = ComprasCard;  // mesmo arquivo
 // CARTOES: incluído acima (codigo/cartoes/)
 
-const V3_VERSION = "1.2.2";  // a versão da integração (rodapé)
+const V3_VERSION = "1.2.3";  // a versão da integração (rodapé)
 const V3_MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
 const V3_SEMANA = ["S", "T", "Q", "Q", "S", "S", "D"];  // começa na segunda
 const V3_ESCURO = "compras-v3:escuro";

@@ -152,6 +152,12 @@ def avisar(p: dict[str, Any]) -> dict[str, Any]:
         out = [_aviso(x, a, str(p.get("titulo") or "💳 Pagamento pelo telefone"), (f"{quem}: " if quem and quem != x["nome"] else "") + msg,
                       {**base, "actions": _acoes(a)})
                for x, a in para_applepay(db, quem)]
+    elif tipo == "fatura_email":  # fatura do cartão chegou por e-mail: quem recebe as compras novas, com o link do sino
+        banco = str(p.get("banco") or "Cartão")
+        texto = (f"{banco}: toque para abrir no CoFinance. O PDF pede senha: digite no sino e toque em Ler a fatura."
+                 if p.get("protegida") else f"{banco}: toque para abrir no CoFinance e ler a fatura.")
+        dados = {**_link(db, "?compras=avisos"), "tag": f"compras-fatura-{p.get('id') or ''}"}
+        out = [_aviso(x, a, "💳 Fatura chegou por e-mail", texto, dados) for x, a in para_compra(db, "nova", "")]
     elif tipo == "quem_comprou":  # cartão compartilhado sem aviso da carteira: os nomes viram botões no aviso
         ap = next((y for y in db.get("applepay") or [] if y["id"] == p.get("id")), None)
         pessoas = [n for n in p.get("pessoas") or [] if n in compradores()]
