@@ -151,8 +151,63 @@ def _ler_santander(L) -> dict[str, Any]:
 
 
 # ---------------------------------------------------------------- Banco do Brasil
+def _ler_bb_2026(L, vence: str | None) -> dict[str, Any]:
+    """Layout do BB de dez/2026 (PDF do e-mail): "Resumo da fatura" com "Total R$ …" e, nos lançamentos, a descrição
+    (à direita) e "dd/mm  país  R$ valor" (à esquerda) em pedaços separados na mesma altura. Crédito vem com "-" no fim."""
+    fecha = None
+    pos_fecha = next(((p, y) for p, _x, y, t in L if _comeca(t.strip(), "Fatura fechada em")), None)
+    if pos_fecha:
+        fecha = next((t.strip() for p, x, y, t in L if (p, round(y)) == (pos_fecha[0], round(pos_fecha[1])) and re.fullmatch(r"\d{2}/\d{2}/\d{4}", t.strip())), None)
+    total = anterior = None
+    resumo = False
+    for p, _x, _y, t in L:
+        t = t.strip()
+        if p == 1 and _comeca(t, "Resumo da fatura"):
+            resumo = True
+        elif resumo and (m := re.fullmatch(rf"Saldo fatura anterior\s+R\$\s*({_VALOR})(-?)", t, re.I)):
+            anterior = -_valor(m[1]) if m[2] else _valor(m[1])
+        elif resumo and (m := re.fullmatch(rf"Total\s+R\$\s*({_VALOR})(-?)", t, re.I)):
+            total = -_valor(m[1]) if m[2] else _valor(m[1])
+            break
+    out, final, dentro = [], "", False
+    descs: dict[tuple, str] = {}
+    valores: list[tuple] = []
+    for p, x, y, t in L:
+        t = t.strip()
+        if _comeca(t, "Lançamentos nesta fatura"):
+            dentro = True
+            continue
+        if not dentro:
+            continue
+        if _comeca(t, "Parcelamentos Próxima Fatura") or _comeca(t, "Total parcelado"):
+            break
+        m = re.search(r"\(Cart[ãa]o (\d{4})\)$", t, re.I)
+        if m:
+            final = m[1]
+            continue
+        m = re.fullmatch(rf"(\d{{2}})/(\d{{2}})(?:\s+\S+)?\s+R\$\s*({_VALOR})(-?)", t)
+        if m and x < 75:
+            valores.append((p, y, m, final))
+        elif x >= 75:
+            descs[(p, round(y))] = t
+    for p, y, m, fin in valores:
+        desc = next((descs[k] for k in ((p, round(y)), (p, round(y) - 1), (p, round(y) + 1)) if k in descs), "")
+        if not desc or not vence:
+            continue
+        parc = None
+        mp = re.search(r"\s+PARC\s+(\d{2}/\d{2})(?:\s+.*)?$", desc, re.I)
+        if mp:
+            parc, desc = mp[1], desc[:mp.start()] + " PARC"
+        v = _valor(m[3])
+        out.append(_linha(_dia(int(m[1]), int(m[2]), vence), desc, -v if m[4] else v, fin, parcela=parc))
+    return {"vence": vence, "inicio": None, "fecha": _iso(fecha) if fecha else None, "total": total,
+            "anterior": anterior or 0.0, "linhas": out, "subtotais": {}}
+
+
 def _ler_bb(L) -> dict[str, Any]:
     vence = _primeira_data(L)
+    if not _achar(L, rf"^Total da Fatura R\$\s*({_VALOR})") and _achar(L, r"^(Resumo da fatura)"):
+        return _ler_bb_2026(L, vence)
     fecha = _achar(L, r"Fatura fechada em (\d{2}/\d{2}/\d{4})")
     total = _achar(L, rf"^Total da Fatura R\$\s*({_VALOR})")
     anterior = _achar(L, rf"^SALDO FATURA ANTERIOR\s+[A-Z]{{2}}\s+R\$\s*({_VALOR})")
