@@ -4,6 +4,7 @@ A regra de quem recebe cada aviso é da Central (⚙ › Pessoas e ⚙ › Aviso
 from __future__ import annotations
 
 import asyncio
+import html
 import logging
 import re
 import time
@@ -154,7 +155,7 @@ class Ponte:
                 anexo = _anexo_fatura(assunto, msg.get("parts"))
                 if anexo:  # fatura de cartão em PDF: guarda para o sino pedir a senha
                     await self._fatura_email(entrada, uid, anexo, remetente, assunto, str(msg.get("date") or ""),
-                                             _texto(str(msg.get("text") or ""))[:3000])
+                                             re.sub(r"\s+", " ", html.unescape(_texto(str(msg.get("text") or ""))))[:20000])
                     continue
                 corpo = _texto(str(msg.get("text") or ""))
                 if len(corpo) <= 50 or not _parece_pedido(remetente, assunto, corpo):

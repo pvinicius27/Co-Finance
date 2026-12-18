@@ -2,6 +2,10 @@
 
 Cada versão sai como **Release** no GitHub. O HACS mostra o número da versão (1.0.0, 1.0.1…) e deixa escolher qual instalar: veja [Atualizar ou voltar de versão](README.md#atualizar-ou-voltar-de-versão).
 
+## 1.2.5 — Dica da senha nos e-mails em HTML
+
+- **Dica da senha da fatura do e-mail:** agora lê os e-mails dos bancos em HTML (acentos codificados, como `d&iacute;gitos`) e o texto inteiro do e-mail, não só o começo. Também entende "os 5 primeiros dígitos do CPF" mesmo sem a palavra "senha" por perto.
+
 ## 1.2.4 — Banco e dica da senha na fatura do e-mail
 
 - **Fatura que chega por e-mail:** o nome do banco no sino agora também é procurado no texto do e-mail. Antes, e-mail encaminhado (Fwd:) aparecia só como "Cartão". Vale para as faturas que chegarem daqui em diante.

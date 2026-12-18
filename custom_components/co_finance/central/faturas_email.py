@@ -7,6 +7,7 @@ from __future__ import annotations
 import base64
 import binascii
 import hashlib
+import html
 import re
 import unicodedata
 from datetime import datetime
@@ -50,7 +51,7 @@ def parece_fatura(remetente: str, assunto: str, arquivo: str, texto: str = "") -
     t = _sem_acento(f"{assunto} {arquivo}")
     if "fatura" not in t:
         return False
-    tudo = _sem_acento(f"{remetente} {assunto} {arquivo} {texto[:3000]}")
+    tudo = _sem_acento(f"{remetente} {assunto} {arquivo} {html.unescape(texto[:3000])}")
     return bool(re.search(_CARTAO, tudo) or _banco(tudo))
 
 
@@ -60,8 +61,18 @@ _NUMEROS = {"quatro": 4, "cinco": 5, "seis": 6, "sete": 7, "oito": 8, "onze": 11
 def dica_senha(texto: str) -> str:
     """O que o e-mail diz da senha do PDF, só em quantidade de dígitos: "5 primeiros dígitos", "11 dígitos" (CPF inteiro).
     Nada do CPF em si: só a regra que o banco escreve no e-mail."""
-    t = re.sub(r"\s+", " ", _sem_acento(texto))
-    for m in re.finditer(r"senha", t):
+    t = re.sub(r"\s+", " ", _sem_acento(html.unescape(texto)))
+    q = r"(\d{1,2}|quatro|cinco|seis|sete|oito|onze)"
+    cpf = re.search(q + r" (primeiros |ultimos )?(digitos|numeros|caracteres) (do|de seu|do seu) cpf", t) \
+        or re.search(r"(primeiros|ultimos) " + q + r" (digitos|numeros|caracteres) (do|de seu|do seu) cpf", t)
+    if cpf:  # "os 5 primeiros dígitos do seu CPF": é a regra da senha, mesmo sem a palavra "senha" por perto
+        g = cpf.groups()
+        qtd, lado = (g[0], g[1]) if g[0] not in ("primeiros", "ultimos") else (g[1], g[0])
+        qtd = int(qtd) if qtd.isdigit() else _NUMEROS[qtd]
+        lado = (lado or "").strip()
+        if 3 <= qtd <= 11:
+            return f"{qtd} {'primeiros ' if lado == 'primeiros' else 'últimos ' if lado == 'ultimos' else ''}dígitos"
+    for m in re.finditer(r"senha|protegid|para abrir", t):
         w = t[max(0, m.start() - 60):m.start() + 260]
         n = re.search(r"\b(\d{1,2}|quatro|cinco|seis|sete|oito|onze) (primeiros |ultimos )?(digitos|numeros|caracteres)", w) \
             or re.search(r"\b(primeiros|ultimos) (\d{1,2}|quatro|cinco|seis|sete|oito|onze) (digitos|numeros|caracteres)", w)
@@ -91,7 +102,7 @@ def fatura_email_guardar(p: dict[str, Any]) -> dict[str, Any]:
     Sem conteudo: só pergunta se esse e-mail ainda precisa ser baixado (status "pedir" | "repetida" | "ignorado")."""
     remetente, assunto = str(p.get("remetente") or ""), str(p.get("assunto") or "")
     quando, arquivo = str(p.get("quando") or ""), re.sub(r"[\\/]+", "/", str(p.get("arquivo") or "")).split("/")[-1][:120]
-    texto = str(p.get("texto") or "")[:3000]  # não é guardado
+    texto = str(p.get("texto") or "")[:20000]  # não é guardado: só serve para achar o banco e a regra da senha
     if not parece_fatura(remetente, assunto, arquivo, texto):
         return {"ok": True, "status": "ignorado"}
     ch = chave(remetente, assunto, quando)
@@ -107,7 +118,7 @@ def fatura_email_guardar(p: dict[str, Any]) -> dict[str, Any]:
         raise Falha("O anexo da fatura veio num formato que não consegui abrir.") from e
     if not pdf.startswith(b"%PDF") or len(pdf) > TAMANHO_MAX:
         raise Falha("O anexo da fatura não é um PDF que eu consiga ler.")
-    banco = _banco(f"{remetente} {assunto} {arquivo}") or _banco(texto) or "Cartão"
+    banco = _banco(f"{remetente} {assunto} {arquivo}") or _banco(html.unescape(texto[:3000])) or "Cartão"
     fid = f"fe{datetime.now():%Y%m%d%H%M%S%f}"
     PASTA.mkdir(parents=True, exist_ok=True)
     _arquivo(fid).write_bytes(pdf)
