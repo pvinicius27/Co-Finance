@@ -28,7 +28,7 @@ from __future__ import annotations
 import copy
 import pathlib
 import re
-from datetime import date
+from datetime import date, datetime
 from typing import Any
 
 from .pagamentos import _tipo_pag, bate_com_fatura
@@ -41,6 +41,7 @@ from .lista import anotar_mudanca
 
 JANELA_NOTA = (-1, 45)  # a nota sai quando o vendedor envia: do dia do pedido até ~6 semanas depois
 JANELA_CNPJ = (-7, 60)  # com o CNPJ do vendedor batendo, a data só precisa ser plausível
+JANELA_TELEFONE_MIN = 60  # aviso do pagamento pelo telefone × e-mail da loja sem valor: minutos entre um e outro (⚙ › Pedidos online)
 JANELA_FATURA = (-2, 10)  # a cobrança aparece no cartão no dia da aprovação do pagamento ou poucos dias depois
 _COMUNS = {"PARA", "COM", "KIT", "UNIDADE", "UNIDADES", "PRODUTO", "ORIGINAL", "NOVO", "ENVIO", "IMEDIATO", "CADA", "CORES", "TAMANHO"}
 
@@ -851,6 +852,11 @@ def _sem_valores(db: dict[str, Any], r: dict[str, Any], p: dict[str, Any]) -> di
         "partes": [{"numero": None, "vendedor": r.get("vendedor"), **({"cnpj": r["cnpj"]} if r.get("cnpj") else {}),
                     "itens": r.get("itens") or [], "qtd_produtos": r.get("qtd_produtos") or 1, "situacao": "ok"}],
         "registrado_em": now_iso()})
+    casados = [(pd, c) for pd, c in casar_telefone_email(db) if pd["id"] == pid]
+    if casados:  # o aviso do banco (pagamento pelo telefone) já tinha trazido o valor: a compra ganha o produto
+        pd, c = casados[0]
+        return {"ok": True, "status": "pedido_pago", "id": c["id"], "pedido": pid, "quem": c.get("quem") or quem,
+                "mensagem": f"{resumo_telefone(pd, c)} · o e-mail \"Você comprou\" juntou com o pagamento pelo telefone."}
     n = r.get("qtd_produtos") or 1
     o_que = prod[:60] + (f" e mais {n - 1}" if n > 1 else "")
     return {"ok": True, "status": "pedido_print", "pedido": pid, "quem": quem,
@@ -917,6 +923,7 @@ def _do_print(db: dict[str, Any], r: dict[str, Any], p: dict[str, Any]) -> dict[
             if x["itens"]:
                 x["itens"][0]["preco"] = x["pago"]
             x["produtos"] = x["pago"]
+    tels = [c for e, _ in grupos if e and (c := _compra(db, e.get("fatura_compra"))) and c.get("pedido_telefone")]
     datas = [str(e["data"]) for e, _ in grupos if e]
     q = next((e.get("quem") for e, _ in grupos if e and e.get("quem")), None)
     chaves = [e["email_ml"] for e, _ in grupos if e and e.get("email_ml")]
@@ -934,6 +941,19 @@ def _do_print(db: dict[str, Any], r: dict[str, Any], p: dict[str, Any]) -> dict[
     ped = _do_numero(db, {x["numero"] for x in partes})
     if ped and chaves:
         ped["emails_ml"] = chaves
+    if ped and tels:  # o print tem os preços de cada produto: fica no lugar da compra do telefone (que já tinha o e-mail)
+        from .copia import guardar_excluida
+        nova = _compra(db, _primeira(ped))
+        for c in tels:
+            if c in db["compras"]:
+                db["compras"].remove(c)
+                c["excluida_em"], c["juntada_na"] = now_iso(), ped["id"]
+                guardar_excluida(db, c)
+            for x in db.get("applepay") or []:
+                if x.get("compra") == c["id"] and nova:
+                    x["compra"] = nova["id"]
+            if nova and not nova.get("cartao_sugerido") and (c.get("pagamentos") or [{}])[0].get("cartao"):
+                nova["cartao_sugerido"] = c["pagamentos"][0]["cartao"]
     if out.get("status") == "pedido_novo":
         sem = sum(1 for x in partes if not x.get("vendedor"))
         out["mensagem"] += ((f" · {sem} {'parte' if sem == 1 else 'partes'} sem o e-mail do vendedor" if sem else "")
@@ -985,7 +1005,73 @@ def email_ml_da_fatura(db: dict[str, Any], grupos: list[dict[str, Any]]) -> dict
     return {n: ps[0] for n, ps in cand.items() if len(ps) == 1 and por_ped[ps[0]["id"]] == 1}
 
 
-def completar_pelo_email(c: dict[str, Any], ped: dict[str, Any]) -> None:
+def janela_telefone(db: dict[str, Any]) -> int:
+    """Minutos entre o pagamento pelo telefone e o e-mail da loja para os dois virarem uma compra só (⚙ › Pedidos online)."""
+    try:
+        return max(5, min(1440, int((db.get("pedidos_email") or {}).get("janela_ml") or JANELA_TELEFONE_MIN)))
+    except (TypeError, ValueError):
+        return JANELA_TELEFONE_MIN
+
+
+def _hora(iso: Any) -> datetime | None:
+    try:
+        d = datetime.fromisoformat(str(iso or ""))
+    except ValueError:
+        return None
+    return d if d.tzinfo else d.astimezone()
+
+
+def casar_telefone_email(db: dict[str, Any]) -> list[tuple[dict[str, Any], dict[str, Any]]]:
+    """Pagamento pelo telefone numa loja online (aviso do banco no Android, Carteira no iPhone: valor e cartão, sem o
+    produto) × e-mail da loja sem o valor (Mercado Livre "Você comprou": produto, sem valor). Junta numa compra só
+    quando o par é único dos dois lados e chegou dentro da janela. Devolve [(pedido, compra)] casados agora."""
+    jan = janela_telefone(db) * 60
+    livres = [x for x in db.get("pedidos") or [] if x.get("situacao") == "aguardando_print" and not _compra(db, x.get("fatura_compra"))]
+    if not livres:
+        return []
+    cand: dict[str, list[dict[str, Any]]] = {}
+    por_ped: dict[str, int] = {}
+    tel: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {}
+    for x in db.get("applepay") or []:
+        c = _compra(db, x.get("compra"))
+        hx = _hora(x.get("quando") or x.get("em"))
+        if x.get("status") != "lancada" or x.get("pedido_email") or not c or c.get("pedido_email") or c.get("pedido") or not hx:
+            continue
+        for ped in livres:
+            m, hp = leitor_da_loja(ped["loja"]), _hora(ped.get("data"))
+            rx = getattr(m, "NA_FATURA", "") if m else ""
+            if not rx or not hp or not (re.search(rx, x["loja"], re.I) or re.search(rx.lstrip("^"), x["loja"], re.I)):
+                continue
+            if abs((hx - hp).total_seconds()) <= jan:
+                cand.setdefault(x["id"], []).append(ped)
+                por_ped[ped["id"]] = por_ped.get(ped["id"], 0) + 1
+                tel[x["id"]] = (x, c)
+    out = []
+    for xid, ps in cand.items():
+        if len(ps) != 1 or por_ped[ps[0]["id"]] != 1:
+            continue  # duas compras na mesma loja na mesma hora: não chuta (fica o print ou a fatura)
+        x, c = tel[xid]
+        ped = ps[0]
+        completar_pelo_email(c, ped, trocar_quem=False)  # quem pagou é o dono do celular (ou quem respondeu)
+        if not c.get("categoria_manual") and c.get("categoria") in (None, "", "Outros"):
+            itens = [i for y in ped.get("partes") or [] for i in y.get("itens") or []]
+            cat, sub, via = classe_online(db, ped["loja"], itens)
+            c.update({"categoria": cat, "subcategoria": sub, "classe_via": via})
+        x["pedido_email"] = ped["id"]
+        c["pedido_telefone"] = x["id"]
+        out.append((ped, c))
+    return out
+
+
+def resumo_telefone(ped: dict[str, Any], c: dict[str, Any]) -> str:
+    pt = (ped.get("partes") or [{}])[0]
+    prod = ((pt.get("itens") or [{}])[0]).get("descricao") or ""
+    n = sum(int(y.get("qtd_produtos") or 1) for y in ped.get("partes") or []) or 1
+    o_que = prod[:60] + (f" e mais {n - 1}" if n > 1 else "")
+    return f"{ped['loja']}: {o_que}" + (f" ({pt['vendedor']})" if pt.get("vendedor") else "") + f", {fmt_brl(c.get('valor_pago'))}"
+
+
+def completar_pelo_email(c: dict[str, Any], ped: dict[str, Any], trocar_quem: bool = True) -> None:
     """A compra solta da fatura ganha o vendedor, o produto e quem comprou do e-mail; o pedido guarda a compra
     (sai do sino: o print continua bem-vindo, para os preços de cada produto)."""
     pt = ped["partes"][0] if ped.get("partes") else {}
@@ -995,7 +1081,7 @@ def completar_pelo_email(c: dict[str, Any], ped: dict[str, Any]) -> None:
         c["loja"] = {**(c.get("loja") or {}), "nome": f"{ped['loja']} · {pt['vendedor']}", **({"cnpj": pt["cnpj"]} if pt.get("cnpj") else {})}
     if its and c.get("itens"):
         c["itens"][0]["descricao"] = its[0][:120] + (f" e mais {n - 1}" if n > 1 else "")
-    if ped.get("quem"):
+    if ped.get("quem") and trocar_quem:
         c["quem"] = ped["quem"]
     c["pedido_email"] = ped["id"]
     ped["fatura_compra"] = c["id"]
@@ -1387,6 +1473,19 @@ def pedidos_config(p: dict[str, Any]) -> dict[str, Any]:
     {caixa: "e-mail"}: a caixa (integração IMAP do HA) que o CoFinance lê; "" desliga. Só ela é lida: outras caixas IMAP do HA ficam de fora.
     {autorizados: [{email}]} — opcional: só aceitar o que vier encaminhado por estes e-mails. Vazio (o normal): a trava é o
     cartão do pedido estar em ⚙ › Cartões. Quem comprou vem do cartão, não daqui."""
+    if "janela_ml" in p:  # minutos entre o aviso do banco e o e-mail da loja para virarem uma compra só
+        try:
+            jan = int(p.get("janela_ml"))
+        except (TypeError, ValueError):
+            raise Falha("Intervalo inválido: use minutos (de 5 a 1440).")
+        if not 5 <= jan <= 1440:
+            raise Falha("Intervalo inválido: use minutos (de 5 a 1440).")
+        with file_lock():
+            db = load_db()
+            db["pedidos_email"] = {**(db.get("pedidos_email") or {}), "janela_ml": jan}
+            save_db(db)
+        return {"ok": True, "status": "pedidos_config", "janela_ml": jan,
+                "mensagem": f"Aviso do banco e e-mail da loja: juntam quando chegam até {jan} minutos um do outro."}
     if "caixa" in p:
         cx = str(p.get("caixa") or "").strip().lower()
         if cx and cx not in [c.lower() for c in caixas_imap()]:
@@ -1474,7 +1573,7 @@ def cfg_tela(db: dict[str, Any]) -> dict[str, Any]:
     for x in db.get("pedidos") or []:
         por[x["loja"]] = por.get(x["loja"], 0) + 1
     imp = (db.get("importacoes") or [None])[-1]
-    return {"caixa": caixa_escolhida(db), "caixas_ha": caixas_imap(), "pedidos": por,
+    return {"caixa": caixa_escolhida(db), "caixas_ha": caixas_imap(), "pedidos": por, "janela_ml": janela_telefone(db),
             "importacao": {"id": imp["id"], "em": imp["em"], "pedidos": imp.get("pedidos"), "pode_desfazer": db.get("atualizado_em") == imp.get("depois")} if imp else None,
             "lojas": [m.LOJA for m in LEITORES], "remetentes": [r for m in LEITORES for r in m.REMETENTES]}
 

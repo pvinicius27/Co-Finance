@@ -6,6 +6,12 @@ Cada versão sai como **Release** no GitHub. O HACS mostra o número da versão 
 
 - **Fraldas:** a lista de compras de fralda que o Co-Baby lê passa a trazer o número do pedido da loja. Quando a nota fiscal chega depois do pedido e é juntada a ele, o Co-Baby reconhece que é a mesma compra e não avisa de novo.
 
+## 1.2.8 — Mercado Livre junta com o aviso do banco
+
+- **Mercado Livre + pagamento pelo telefone:** o aviso do banco no celular (Android; no iPhone, quando passa pela Carteira) traz o valor e o cartão; o e-mail "Você comprou" traz o produto e o vendedor. Quando os dois chegam perto um do outro, viram uma compra só, sem pedir o print. A ordem não importa. Duas compras na loja ao mesmo tempo: não junta (fica o print ou a fatura).
+- **⚙ › Pedidos online:** o intervalo para juntar é editável (padrão: 60 minutos).
+- O print que chegar depois fica no lugar da compra do telefone (traz o preço de cada produto), sem duplicar.
+
 ## 1.2.7 — Cupom conferido com o QR Code
 
 - **Cupom (NFC-e):** antes de gravar, o CoFinance confere se a nota que a SEFAZ devolveu é a do QR Code (loja, número, série e mês, que vêm na chave). Se não bater, nada é gravado e aparece no sino "A SEFAZ devolveu outro cupom". Antes, uma resposta errada da SEFAZ podia gravar a compra de outro cupom.

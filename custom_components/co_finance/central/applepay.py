@@ -247,6 +247,14 @@ def applepay(p: dict[str, Any]) -> dict[str, Any]:
     for y, nova in feitos:  # compra nova sobe na hora; a nota que vier depois se junta a ela
         if nova and y["status"] == "pendente":
             _lancar_ap(y["id"])
+    casados = []
+    if any(nova for _, nova in feitos):  # loja online: o e-mail do pedido (sem valor) já chegou? vira uma compra só
+        from .pedidos import casar_telefone_email, resumo_telefone
+        with file_lock():
+            db = load_db()
+            casados = casar_telefone_email(db)
+            if casados:
+                save_db(db)
     db = load_db_ro()
     por_id = {y["id"]: y for y in db.get("applepay") or []}
     x = por_id.get(feitos[-1][0]["id"], feitos[-1][0])
@@ -257,6 +265,9 @@ def applepay(p: dict[str, Any]) -> dict[str, Any]:
         r["mensagem"] += (f" · subiu também {'1 compra' if len(antes) == 1 else f'{len(antes)} compras'} que não tinha"
                           f"{'' if len(antes) == 1 else 'm'} chegado ({fmt_brl(soma)}), já lançada{'' if len(antes) == 1 else 's'}")
         r["atrasadas"] = [y["id"] for y in antes]
+    junto = next((pd for pd, c in casados if c["id"] == x.get("compra")), None)
+    if junto:
+        r["mensagem"] += f" · 🛒 {resumo_telefone(junto, next(c for pd, c in casados if pd is junto))}"
     novas = sum(1 for _, nova in feitos if nova)
     r["registradas"], r["ignoradas"] = novas, len(itens) - novas  # ignoradas: já recebidas antes (duplicadas) ou linha inválida
     return r

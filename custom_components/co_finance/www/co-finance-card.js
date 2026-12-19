@@ -1660,6 +1660,11 @@ function instalarFinancas(Classe) {
         (🔔 › Faturas que chegaram por e-mail). Se o PDF tiver senha, digite lá e toque em Ler a fatura: a senha não fica gravada. Para elas chegarem,
         encaminhe também os e-mails das faturas para essa caixa (no Gmail: um filtro com ${cp("fatura")} no Assunto e o banco em De › Encaminhar para).
         No caminho B, a pesquisa IMAP precisa incluir o banco, além da loja.</span>
+      <span class="fs" style="margin-top:8px"><b>Mercado Livre + aviso do banco:</b> o e-mail "Você comprou" traz o produto, mas não o valor; o aviso do banco
+        no celular (Android) traz o valor e o cartão, mas não o produto. Quando os dois chegam perto um do outro, viram uma compra só, sem pedir o print.
+        Duas compras na loja ao mesmo tempo: não junta (fica o print ou a fatura).</span>
+      <label class="fs fpd-jan">Juntar quando chegam até <input type="number" class="fpd-jan-v" min="5" max="1440" step="5" value="${Number(c.janela_ml) || 60}"
+        aria-label="Minutos entre o aviso do banco e o e-mail da loja"> minutos um do outro <button class="btn" data-a="f-pd-jan">Salvar</button></label>
       <details class="fpd-como"${caixa && !ca ? "" : " open"}><summary>Como ligar o automático (passo a passo)</summary>
         <p class="fs">Primeiro, escolha a caixa que o Home Assistant vai ler; aí aparecem só os passos daquele caminho. Leva uns 10 minutos, uma vez só.
           Para copiar qualquer trecho: arraste o mouse (no celular, segure o dedo) e copie.</p>
@@ -2641,6 +2646,11 @@ function instalarFinancas(Classe) {
       return;
     }
     if (a === "f-pd-caixa") return this._finSalvarCfg({ acao: "pedidos_config", caixa: k || "" });  // ⚙ › Pedidos online: a caixa lida (vazio: desliga)
+    if (a === "f-pd-jan") {  // ⚙ › Pedidos online: minutos entre o aviso do banco e o e-mail da loja
+      const v = parseInt(this.shadowRoot.querySelector(".fpd-jan-v")?.value, 10);
+      if (!(v >= 5 && v <= 1440)) { this._aviso = "⚠ Use minutos, de 5 a 1440."; return this._render(); }
+      return this._finSalvarCfg({ acao: "pedidos_config", janela_ml: v });
+    }
     if (a === "f-pd-caminho") { this._fPdCaminho = this._fPdCaminho === k ? null : k; return this._render(); }  // passo a passo: A ou B
     if (a === "f-end-trocar") { const b = el.closest(".fkp-end"); b.querySelector(".fkp-end-ed").hidden = false; el.closest(".fs").hidden = true; return; }
     if (a === "f-end-salvar") {  // endereço do Home Assistant: grava e libera os botões aqui mesmo, sem redesenhar a pessoa
