@@ -381,7 +381,8 @@ def fraldas(_: dict[str, Any]) -> dict[str, Any]:
     """Compras de fralda (pela descrição do item na nota ou no pedido): o Co-Baby lê para o estoque e o histórico de
     pacotes. Trocador, lixeira, pomada e afins não contam. Compra cancelada, excluída ou juntada fica de fora.
     A farmácia abrevia ("HUGG NAT CARE RN 34U"): o item com o mesmo código de barras de uma fralda conta como ela,
-    com o nome completo dela (o Co-Baby reconhece a marca e o tamanho pelo nome)."""
+    com o nome completo dela (o Co-Baby reconhece a marca e o tamanho pelo nome). "pedido" é o número do pedido da
+    loja: o Co-Baby usa para saber que a nota que chegou depois é a mesma compra do pedido."""
     from datetime import datetime
     with file_lock():
         db = load_db()
@@ -411,7 +412,9 @@ def fraldas(_: dict[str, Any]) -> dict[str, Any]:
             valor = pago if len(itens) == 1 and pago else i.get("total")  # item único: o que foi pago (com desconto e frete)
             out.append({"ref": f"{c['id']}:{n}", "compra": c["id"], "data": str(c.get("data_compra") or c.get("emissao") or "")[:10],
                         "registrado_ms": reg_ms, "loja": loja, "descricao": desc, "descricao_nota": i.get("descricao") or "",
-                        "ean": i.get("ean"), "pacotes": i.get("qtd") or 1, "valor": round(float(valor or 0), 2) or None})
+                        "ean": i.get("ean"), "pacotes": i.get("qtd") or 1, "valor": round(float(valor or 0), 2) or None,
+                        # o número do pedido da loja não muda quando a nota é encaixada nele (o id da compra muda)
+                        "pedido": (c.get("pedido") or {}).get("numero") or None})
     return {"ok": True, "status": "fraldas", "itens": out}
 
 

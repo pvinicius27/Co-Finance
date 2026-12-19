@@ -2,6 +2,10 @@
 
 Cada versão sai como **Release** no GitHub. O HACS mostra o número da versão (1.0.0, 1.0.1…) e deixa escolher qual instalar: veja [Atualizar ou voltar de versão](README.md#atualizar-ou-voltar-de-versão).
 
+## 1.2.8 — Número do pedido para o Co-Baby
+
+- **Fraldas:** a lista de compras de fralda que o Co-Baby lê passa a trazer o número do pedido da loja. Quando a nota fiscal chega depois do pedido e é juntada a ele, o Co-Baby reconhece que é a mesma compra e não avisa de novo.
+
 ## 1.2.7 — Cupom conferido com o QR Code
 
 - **Cupom (NFC-e):** antes de gravar, o CoFinance confere se a nota que a SEFAZ devolveu é a do QR Code (loja, número, série e mês, que vêm na chave). Se não bater, nada é gravado e aparece no sino "A SEFAZ devolveu outro cupom". Antes, uma resposta errada da SEFAZ podia gravar a compra de outro cupom.
