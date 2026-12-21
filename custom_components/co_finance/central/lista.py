@@ -153,7 +153,7 @@ def _sem_siglas(db: dict[str, Any], texto: str) -> str:
     return texto
 
 
-_FORA_DA_LISTA = ("fatura_banco", "ajustes", "registrado_em")  # a tela não usa na lista; a janela da compra busca o detalhe
+_FORA_DA_LISTA = ("fatura_banco", "ajustes", "registrado_em", "juntas")  # a tela não usa na lista; a janela da compra busca o detalhe
 
 
 def _na_lista(c: dict[str, Any]) -> dict[str, Any]:
@@ -168,6 +168,8 @@ def _na_lista(c: dict[str, Any]) -> dict[str, Any]:
         out["emissao_nota"], out["emissao"] = c.get("emissao"), c["data_compra"]
     if (c.get("cobrado") or {}).get("valor") is not None:
         out["valor_nota"], out["valor_pago"] = c.get("valor_pago"), valor_efetivo(c)
+    if c.get("juntas"):  # nota do vendedor juntada pelo pedido do e-mail: a ficha mostra o "Não é esta compra"
+        out["junta_email"] = ((c["juntas"][-1].get("pedido") or {}).get("id"))
     return out
 
 

@@ -172,3 +172,15 @@ def migrar_v8(db: dict[str, Any]) -> None:
     juntar_com_faturas_lidas(db)
     db["versao"] = 8
     save_db(db)
+
+
+def migrar_v9(db: dict[str, Any]) -> None:
+    """v8 → v9: nota do vendedor e cobrança do banco do mesmo pedido online com valor diferente (cupom da plataforma):
+    viram uma compra só pelo pedido do e-mail, com o valor do banco. Guarda o arquivo antes."""
+    from .pedidos import juntar_com_faturas_lidas
+    antigo = DATA_DIR / "compras.antes-v9.json"
+    if DB_PATH.exists() and not antigo.exists():
+        shutil.copy2(DB_PATH, antigo)
+    juntar_com_faturas_lidas(db)
+    db["versao"] = 9
+    save_db(db)

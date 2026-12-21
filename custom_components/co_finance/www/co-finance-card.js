@@ -9379,7 +9379,7 @@ registrarCartoes({ layouts: { mercadopagov: (p) => p.pecas(FICHAS_MERCADOPAGO[p.
 const BaseNova = ComprasCard;  // mesmo arquivo
 // CARTOES: incluído acima (codigo/cartoes/)
 
-const V3_VERSION = "1.3.0";  // a versão da integração (rodapé)
+const V3_VERSION = "1.3.1";  // a versão da integração (rodapé)
 const V3_MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
 const V3_SEMANA = ["S", "T", "Q", "Q", "S", "S", "D"];  // começa na segunda
 const V3_ESCURO = "compras-v3:escuro";
@@ -13179,7 +13179,9 @@ class CoFinanceCard extends BaseV3 {
     if (nota && notaDia) linhas.push(["Nota fiscal emitida", `${dd(notaDia)}${cidade}`]);
     if (H.cobranca) linhas.push(["Cobrança no cartão", `${dd(H.cobranca)} <span class="c2-okt">✓ na fatura</span>`]);
     else if (credito) linhas.push(["Cobrança no cartão", `<span class="c2-d">aguardando a fatura do banco</span>`]);
-    if (c.pedido_email && c.via === "fatura" || c.pedido_telefone) linhas.push(["Produto pelo e-mail", `<span class="c2-okt">✓ juntado</span><button class="v3-link" data-a="c2-sep-email" data-k="${this._e(c.pedido_email || "")}">Não é esta compra</button>`]);
+    const junta = c.junta_email || c.juntas?.at(-1)?.pedido?.id;
+    if (junta) linhas.push(["Nota e banco", `<span class="c2-okt">✓ juntados pelo pedido do e-mail</span><button class="v3-link" data-a="c2-sep-email" data-k="${this._e(junta)}">Não é esta compra</button>`]);
+    else if (c.pedido_email && c.via === "fatura" || c.pedido_telefone) linhas.push(["Produto pelo e-mail", `<span class="c2-okt">✓ juntado</span><button class="v3-link" data-a="c2-sep-email" data-k="${this._e(c.pedido_email || "")}">Não é esta compra</button>`]);
     if (num) linhas.push(["Pedido nº", `<b class="c2-pnum">${this._e(num)}</b><button class="v3-link" data-a="c2-copiar" data-k="${this._e(num)}">${this._c2Copiado === num ? "Copiado ✓" : "Copiar"}</button>`]);
     if (!nota && !H.cobranca && !credito && !num && cidade) linhas[0][1] += cidade;
     if (c.cancelado) linhas.push(["Cancelada em", `${dd(c.cancelado.em)} ${c.estorno_em ? `<span class="c2-okt">✓ estornada na fatura · ${dd(c.estorno_em)}</span>` : `<span class="c2-d">aguardando o estorno na fatura</span>`}`]);

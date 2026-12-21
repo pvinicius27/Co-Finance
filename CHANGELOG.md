@@ -2,6 +2,15 @@
 
 Cada versão sai como **Release** no GitHub. O HACS mostra o número da versão (1.0.0, 1.0.1…) e deixa escolher qual instalar: veja [Atualizar ou voltar de versão](README.md#atualizar-ou-voltar-de-versão).
 
+## 1.3.1 — Nota do vendedor com cupom não fica mais em dobro
+
+- **Cupom da plataforma:** a nota do vendedor vem com o preço cheio e o cartão cobra com o cupom, então os valores não batem e a compra ficava em dobro. Agora a nota e a cobrança do banco (fatura ou aviso do telefone) juntam pelo pedido do e-mail (mesmo vendedor, mesmo dia), sem precisar do print.
+- **Vale o valor do banco:** a compra fica com os itens da nota e o valor pago no cartão; a diferença aparece como desconto ("cupom, saldo ou promoção"). Com o print do pedido, aparece o motivo exato.
+- **Banco cobrou mais que a nota** (frete ou juros?): não junta sozinho; o sino avisa uma vez.
+- **Na dúvida, não junta:** dois pedidos do mesmo vendedor, duas cobranças no mesmo dia ou dias diferentes ficam como estão.
+- **Não é esta compra:** na ficha da compra, "Nota e banco › Não é esta compra" volta tudo como era (a compra do banco sai da lixeira) e não junta de novo.
+- Na atualização, isso roda uma vez nas compras antigas (o arquivo de antes fica guardado).
+
 ## 1.3.0 — Mercado Livre antigos saem do sino
 
 - **Desempate pelo mesmo dia:** o e-mail do Mercado Livre sem valor junta com a linha "MERCADOLIVRE*" da fatura quando há uma só possível, ou, havendo várias, uma só no mesmo dia do e-mail. Duas no mesmo dia: não junta.

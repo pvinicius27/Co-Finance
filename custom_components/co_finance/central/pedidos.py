@@ -43,6 +43,7 @@ JANELA_NOTA = (-1, 45)  # a nota sai quando o vendedor envia: do dia do pedido a
 JANELA_CNPJ = (-7, 60)  # com o CNPJ do vendedor batendo, a data só precisa ser plausível
 JANELA_TELEFONE_MIN = 60  # aviso do pagamento pelo telefone × e-mail da loja sem valor: minutos entre um e outro (⚙ › Pedidos online)
 JANELA_FATURA = (-2, 10)  # a cobrança aparece no cartão no dia da aprovação do pagamento ou poucos dias depois
+JANELA_DESCONTO = (-1, 1)  # nota × cobrança de valor diferente: só a do dia do pedido (outra compra da loja dias depois engana)
 _COMUNS = {"PARA", "COM", "KIT", "UNIDADE", "UNIDADES", "PRODUTO", "ORIGINAL", "NOVO", "ENVIO", "IMEDIATO", "CADA", "CORES", "TAMANHO"}
 
 
@@ -406,7 +407,6 @@ def _nota_sem_valor(db: dict[str, Any], nota: dict[str, Any]) -> dict[str, Any] 
     dúvida: o CNPJ do vendedor do e-mail é o da nota, a data é plausível e só há um pedido assim. O pedido vira "pago"
     com o valor da nota (a fatura liga depois pelo total, como nos outros pedidos). Se a fatura já tinha trazido a
     cobrança como compra solta, a nota fica no lugar dela, com o cartão e as linhas da fatura."""
-    from .copia import guardar_excluida
     cn, dn = re.sub(r"\D", "", str((nota.get("loja") or {}).get("cnpj") or "")), _dia(nota.get("emissao"))
     if nota.get("origem") not in ("nfe", "nfce") or len(cn) != 14 or not dn:
         return None
@@ -415,32 +415,149 @@ def _nota_sem_valor(db: dict[str, Any], nota: dict[str, Any]) -> dict[str, Any] 
              and _dia(ped.get("data")) and JANELA_NOTA[0] <= (dn - _dia(ped["data"])).days <= JANELA_NOTA[1]]
     if len(cands) != 1:
         return None
-    ped, vp = cands[0], round(float(nota.get("valor_pago") or 0), 2)
-    if vp <= 0:
+    ped, vn = cands[0], round(float(nota.get("valor_pago") or 0), 2)
+    if vn <= 0:
         return None
+    fc = _compra(db, ped.get("fatura_compra"))  # o banco já trouxe o valor (fatura ou aviso do telefone): ele é o que vale
+    vb = round(float(fc.get("valor_pago") or 0), 2) if fc else None
+    if vb is not None and (vb <= 0 or vb > vn + 0.005):
+        if vb > 0:
+            _avisar_banco_maior(db, nota, ped, vn, vb)
+        return None  # o banco cobrou mais que a nota (frete? juros?): não junta sozinho
+    _guardar_junta(db, nota, ped, fc, "nota")
+    vp = vb if vb is not None else vn
     parte = ped["partes"][0]
-    parte.update({"compra": nota["id"], "nota": nota["id"], "pago": vp, "produtos": vp})
+    parte.update({"compra": nota["id"], "nota": nota["id"], "pago": vp, "produtos": vn})
     ped.update({"situacao": "pago", "total": vp, "pago": "nota fiscal do vendedor"})
     nota["pedido"] = {"id": ped["id"], "numero": parte.get("numero"), "loja": ped["loja"]}
     if ped.get("quem"):
         nota["quem"] = ped["quem"]
     if str(ped.get("data") or "")[:10] != str(nota.get("emissao") or "")[:10]:
         nota["data_compra"] = str(ped["data"])[:10]
-    fc = _compra(db, ped.pop("fatura_compra", None))
-    if fc:  # a fatura já tinha trazido: a nota fica no lugar da compra solta (cartão, parcelas e as linhas da fatura)
-        if fc.get("pagamentos"):
-            nota["pagamentos"] = copy.deepcopy(fc["pagamentos"])
-        linhas = [(fid, i) for fid, i, _ in fb_linhas(fc)]
-        for fid, i in linhas:
-            l = ((db.get("faturas_banco") or {}).get(fid) or {}).get("linhas") or []
-            if i < len(l):
-                l[i]["compra"], l[i]["pedido"] = nota["id"], ped["id"]
-        ped["fatura"] = [[fid, i] for fid, i in linhas]
-        db["compras"].remove(fc)
-        fc["excluida_em"], fc["juntada_na"] = now_iso(), ped["id"]
-        guardar_excluida(db, fc)
-    nota.setdefault("pedido", {})["encaixe"] = {"em": now_iso(), "texto": f"Nota do vendedor do pedido {ped['loja']} de {_ddmm(ped['data'])}: {fmt_brl(vp)}."}
+    ped.pop("fatura_compra", None)
+    texto = f"Nota do vendedor do pedido {ped['loja']} de {_ddmm(ped['data'])}: {fmt_brl(vn)}."
+    if fc:  # a fatura (ou o telefone) já tinha trazido: a nota fica no lugar da compra solta (cartão, parcelas e as linhas da fatura)
+        texto = _absorver(db, nota, ped, fc, vn)
+    nota.setdefault("pedido", {})["encaixe"] = {"em": now_iso(), "texto": texto}
     return ped
+
+
+_CAMPOS_JUNTA = ("pedido", "quem", "data_compra", "pagamentos", "cobrado")
+
+
+def _guardar_junta(db: dict[str, Any], nota: dict[str, Any], ped: dict[str, Any], fc: dict[str, Any] | None, marca: str) -> None:
+    """Como estava antes de juntar a nota com o pedido (e com a compra do banco), para o "Não é esta compra" voltar tudo.
+    marca: o que fica marcado para não juntar de novo ("nota": esta nota não é do pedido; "compra": a do banco não é)."""
+    fbs = db.get("faturas_banco") or {}
+    linhas = []
+    for fid, i, _ in fb_linhas(fc) if fc else []:
+        l = (fbs.get(fid) or {}).get("linhas") or []
+        if i < len(l):
+            linhas.append([fid, i, l[i].get("compra"), l[i].get("pedido")])
+    nota.setdefault("juntas", []).append({
+        "em": now_iso(), "marca": marca, "pedido": copy.deepcopy(ped), "nota": {k: copy.deepcopy(nota.get(k)) for k in _CAMPOS_JUNTA},
+        "compra": copy.deepcopy(fc) if fc else None, "linhas": linhas,
+        "applepay": [x["id"] for x in db.get("applepay") or [] if fc and x.get("compra") == fc["id"] and x.get("id")]})
+
+
+def _absorver(db: dict[str, Any], nota: dict[str, Any], ped: dict[str, Any], fc: dict[str, Any], vn: float) -> str:
+    """A compra do banco (linha da fatura ou aviso do telefone) entra na nota do vendedor: as linhas da fatura e o aviso
+    passam a apontar para a nota, a compra solta vai para a lixeira. Vale o valor do banco; a nota com preço maior
+    (cupom, saldo ou promoção da plataforma, que não saem na nota) fica com o valor cobrado e a diferença como desconto."""
+    from .copia import guardar_excluida
+    vb = round(float(fc.get("valor_pago") or 0), 2)
+    pgs = copy.deepcopy(fc.get("pagamentos") or [])
+    if vb < vn - 0.005:
+        nota["cobrado"] = {"valor": vb, "motivo": "Desconto não registrado",
+                           "obs": f"Diferença entre a nota ({fmt_brl(vn)}) e o valor pago ({fmt_brl(vb)}): cupom, saldo ou promoção. O print do pedido mostra o motivo.",
+                           **({"pagamentos": pgs} if pgs else {}), "via": "pedido"}
+    elif pgs:
+        nota["pagamentos"] = pgs
+    linhas = [(fid, i) for fid, i, _ in fb_linhas(fc)]
+    fbs = db.get("faturas_banco") or {}
+    for fid, i in linhas:
+        l = (fbs.get(fid) or {}).get("linhas") or []
+        if i < len(l):
+            l[i]["compra"], l[i]["pedido"] = nota["id"], ped["id"]
+    if linhas:
+        ped["fatura"] = [[fid, i] for fid, i in linhas]
+    for x in db.get("applepay") or []:
+        if x.get("compra") == fc["id"]:
+            x["compra"] = nota["id"]
+    parte = ped["partes"][0]
+    parte["pago"] = vb
+    ped["total"] = vb
+    if fc in db["compras"]:
+        db["compras"].remove(fc)
+    fc["excluida_em"], fc["juntada_na"] = now_iso(), ped["id"]
+    guardar_excluida(db, fc)
+    base = f"Nota do vendedor do pedido {ped['loja']} de {_ddmm(ped['data'])}: "
+    if vb < vn - 0.005:
+        return base + f"{fmt_brl(vn)} na nota, {fmt_brl(vb)} pagos (desconto de {fmt_brl(vn - vb)})."
+    return base + f"{fmt_brl(vb)}."
+
+
+def _avisar_banco_maior(db: dict[str, Any], nota: dict[str, Any], ped: dict[str, Any], vn: float, vb: float) -> None:
+    """O banco cobrou mais que a nota: pode ser frete ou juros, mas também outra compra. Não junta; avisa uma vez no sino."""
+    chave = f"banco_maior:{nota['id']}:{ped['id']}"
+    if any(m.get("aviso") == chave for m in db.get("mudancas") or []):
+        return
+    anotar_mudanca(db, nota, f"Esta nota ({fmt_brl(vn)}) parece ser do pedido {ped['loja']} de {_ddmm(ped.get('data'))}, mas o banco cobrou "
+                             f"{fmt_brl(vb)}, mais que a nota (frete ou juros?). Não juntei. Se for a mesma compra, exclua uma das duas.", {})
+    db["mudancas"][-1]["aviso"] = chave
+
+
+def desfazer_junta(db: dict[str, Any], nota: dict[str, Any], marcar: bool = True) -> dict[str, Any] | None:
+    """Volta a última junta da nota: o pedido, os campos da nota, a compra do banco (sai da lixeira), as linhas da fatura
+    e o aviso do telefone como estavam. marcar: não junta de novo sozinho. Devolve o pedido como ficou."""
+    js = nota.get("juntas") or []
+    if not js:
+        return None
+    j = js.pop()
+    if not js:
+        nota.pop("juntas", None)
+    for k, v in (j.get("nota") or {}).items():
+        if v is None:
+            nota.pop(k, None)
+        else:
+            nota[k] = v
+    ped = copy.deepcopy(j["pedido"])
+    lista = db.setdefault("pedidos", [])
+    i = next((k for k, x in enumerate(lista) if x.get("id") == ped["id"]), None)
+    if i is None:
+        lista.append(ped)
+    else:
+        lista[i] = ped
+    fc = j.get("compra")
+    if fc:
+        ex = next((x for x in db.get("excluidas") or [] if x.get("id") == fc["id"]), None)
+        if ex is not None:
+            db["excluidas"].remove(ex)
+        if not _compra(db, fc["id"]):
+            db["compras"].append(copy.deepcopy(fc))
+        fbs = db.get("faturas_banco") or {}
+        for fid, k, cid, pid in j.get("linhas") or []:
+            l = (fbs.get(fid) or {}).get("linhas") or []
+            if k < len(l):
+                for campo, v in (("compra", cid), ("pedido", pid)):
+                    if v is None:
+                        l[k].pop(campo, None)
+                    else:
+                        l[k][campo] = v
+        for x in db.get("applepay") or []:
+            if x.get("id") in (j.get("applepay") or []):
+                x["compra"] = fc["id"]
+    if marcar:
+        if j.get("marca") == "compra" and fc:
+            ped.setdefault("nao_e", []).append(fc["id"])
+        else:
+            nota.setdefault("fora_do_pedido", []).append(ped["id"])
+    db["compras"].sort(key=lambda c: c.get("emissao") or "", reverse=True)
+    return ped
+
+
+def nota_da_junta(db: dict[str, Any], pid: str) -> dict[str, Any] | None:
+    return next((c for c in db.get("compras") or [] if (c.get("juntas") or [{}])[-1].get("pedido", {}).get("id") == pid), None)
 
 
 def soltar_nota(db: dict[str, Any], ref: dict[str, Any], nota: dict[str, Any] | None) -> None:
@@ -877,6 +994,13 @@ def _do_print(db: dict[str, Any], r: dict[str, Any], p: dict[str, Any]) -> dict[
         return {"ok": True, "status": "repetido", "id": _primeira(velho), "pedido": velho["id"], "quem": velho.get("quem"),
                 "mensagem": f"Esse print já tinha sido lido. {parecer(db, velho)}"}
     d = _dia(r.get("data"))
+    # e-mail que já tinha juntado com a nota do vendedor (1.3.1): volta ao que era, e o print junta tudo como sempre
+    for x in list(db.get("pedidos") or []):
+        if (x["loja"] == r["loja"] and x.get("pago") == "nota fiscal do vendedor" and d and _dia(x.get("data"))
+                and JANELA_PRINT[0] <= (d - _dia(x["data"])).days <= JANELA_PRINT[1]):
+            pid = x["id"]
+            while (nota := nota_da_junta(db, pid)) is not None:
+                desfazer_junta(db, nota, marcar=False)
     emails = [x for x in db.get("pedidos") or [] if x["loja"] == r["loja"] and x.get("situacao") == "aguardando_print"
               and d and _dia(x.get("data")) and JANELA_PRINT[0] <= (d - _dia(x["data"])).days <= JANELA_PRINT[1]]
     itens = r["itens"]
@@ -1028,9 +1152,7 @@ def juntar_com_faturas_lidas(db: dict[str, Any]) -> list[str]:
     a fatura foi lida antes do e-mail chegar, então nunca se encontraram. Mesma regra da leitura da fatura (_pares).
     A compra só ganha o produto e o vendedor; valor, cartão e data ficam os da fatura."""
     livres = [x for x in db.get("pedidos") or [] if x.get("situacao") == "aguardando_print" and not _compra(db, x.get("fatura_compra"))]
-    if not livres:
-        return []
-    feito = []
+    feito: list[str] = []
     cnpjs = {str(x["partes"][0].get("cnpj") or "")[:8] for x in livres if len(x.get("partes") or []) == 1 and x["partes"][0].get("cnpj")}
     # só a nota que a fatura já confirmou (a linha da fatura é dela): valor e cartão certos, nada de dinheiro muda
     na_fatura = {l.get("compra") for f in (db.get("faturas_banco") or {}).values() for l in f.get("linhas") or [] if l.get("compra")}
@@ -1064,6 +1186,59 @@ def juntar_com_faturas_lidas(db: dict[str, Any]) -> list[str]:
         if c:
             completar_pelo_email(c, ped)
             feito.append(f"{ped['loja']} de {_ddmm(ped.get('data'))}: o e-mail entrou na compra da fatura ({fmt_brl(c.get('valor_pago'))})")
+    return feito + _nota_com_banco(db)
+
+
+def _nota_com_banco(db: dict[str, Any]) -> list[str]:
+    """A nota do vendedor e a cobrança do banco do mesmo pedido de valor diferente (cupom da plataforma: a nota tem o preço
+    cheio, o cartão o que foi pago) nunca se encontram pelo valor. Juntam pelo pedido do e-mail; vale o valor do banco.
+    1) e-mail já junto da compra do banco, nota chegou antes do e-mail: a nota do mesmo vendedor entra (_nota_sem_valor);
+    2) e-mail já junto da nota, cobrança chegou depois numa compra solta da fatura: entra na nota (mesma regra dos pares)."""
+    feito = []
+    com_banco = {str(x["partes"][0].get("cnpj") or "")[:8] for x in db.get("pedidos") or [] if x.get("situacao") == "aguardando_print"
+                 and len(x.get("partes") or []) == 1 and x["partes"][0].get("cnpj") and _compra(db, x.get("fatura_compra"))}
+    for nota in list(db["compras"]) if com_banco else []:
+        cn = re.sub(r"\D", "", str((nota.get("loja") or {}).get("cnpj") or ""))
+        if nota.get("pedido") or nota.get("excluida_em") or nota.get("origem") not in ("nfe", "nfce") or cn[:8] not in com_banco:
+            continue
+        ped = _nota_sem_valor(db, nota)
+        if ped:
+            feito.append(f"{ped['loja']} de {_ddmm(ped.get('data'))}: a nota do vendedor entrou na compra do banco ({fmt_brl(ped.get('total'))})")
+    so_nota = []
+    fbs = db.get("faturas_banco") or {}
+    na_fatura = {l.get("compra") for f in fbs.values() for l in f.get("linhas") or [] if l.get("compra")}  # a fatura já cobrou a nota
+    for ped in db.get("pedidos") or []:
+        pt = (ped.get("partes") or [None])[0]
+        nota = _compra(db, (pt or {}).get("nota"))
+        if (ped.get("pago") == "nota fiscal do vendedor" and len(ped["partes"]) == 1 and not ped.get("fatura") and nota
+                and nota["id"] not in na_fatura and not (nota.get("cobrado") or {}).get("valor") and leitor_da_loja(ped["loja"])):
+            so_nota.append((ped, nota))
+    if not so_nota:
+        return feito
+    lotes = {x["id"] for x in db.get("lotes_fatura") or [] if x.get("status") == "pendente"}
+    cands = []
+    for c in db["compras"]:
+        fb = c.get("fatura_banco") or {}
+        if c.get("via") != "fatura" or c.get("excluida_em") or c.get("pedido_email") or c.get("pedido") or fb.get("lote") in lotes:
+            continue
+        if any(((fbs.get(fid) or {}).get("linhas") or [{}] * (i + 1))[i].get("pedido") for fid, i, _ in fb_linhas(c)
+               if i < len((fbs.get(fid) or {}).get("linhas") or [])):
+            continue
+        d, vb = _dia(c.get("emissao")), round(float(c.get("valor_pago") or 0), 2)
+        for ped, nota in so_nota:
+            m, dp = leitor_da_loja(ped["loja"]), _dia(ped.get("data"))
+            vn = round(float(nota.get("valor_pago") or 0), 2)
+            if (m and d and dp and 0 < vb <= vn + 0.005 and c["id"] not in (ped.get("nao_e") or []) and re.search(m.NA_FATURA, fb.get("descricao") or "", re.I)
+                    and JANELA_DESCONTO[0] <= (d - dp).days <= JANELA_DESCONTO[1]):
+                cands.append((c["id"], ped, d == dp))
+    notas = {ped["id"]: nota for ped, nota in so_nota}
+    for cid, ped in _pares(cands):
+        c, nota = _compra(db, cid), notas[ped["id"]]
+        if c:
+            _guardar_junta(db, nota, ped, c, "compra")
+            vn = round(float(nota.get("valor_pago") or 0), 2)
+            nota.setdefault("pedido", {})["encaixe"] = {"em": now_iso(), "texto": _absorver(db, nota, ped, c, vn)}
+            feito.append(f"{ped['loja']} de {_ddmm(ped.get('data'))}: a cobrança do banco entrou na nota do vendedor ({fmt_brl(ped.get('total'))})")
     return feito
 
 
@@ -1189,6 +1364,13 @@ def pedido_decidir(p: dict[str, Any]) -> dict[str, Any]:
             save_db(db)
             return {"ok": True, "status": "pedido_data", "mensagem": f"Pedido {ped['loja']} ({fmt_brl(ped.get('total'))}): fica o dia {_ddmm(dia)}"
                                                                      f" ({'da fatura' if p['decisao'] == 'data_fatura' else 'do pagamento'})."}
+        if p.get("decisao") == "separar" and (nota := nota_da_junta(db, ped["id"])):  # nota do vendedor juntada: volta como estava
+            antes = ((nota.get("juntas") or [{}])[-1]).get("compra")
+            ped = desfazer_junta(db, nota) or ped
+            save_db(db)
+            return {"ok": True, "status": "pedido_separado",
+                    "mensagem": f"Separado: {'a compra do banco de ' + fmt_brl(antes.get('valor_pago')) if antes else 'a nota do vendedor'} "
+                                f"voltou como estava, e o pedido {ped['loja']} de {_ddmm(ped.get('data'))} não junta de novo com ela."}
         if p.get("decisao") == "separar":  # "Não é esta compra": a compra volta a ser só da fatura (ou do telefone)
             c = _compra(db, ped.get("fatura_compra"))
             if not c:
