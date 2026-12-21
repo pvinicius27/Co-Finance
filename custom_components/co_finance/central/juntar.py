@@ -92,11 +92,49 @@ def _dia(c: dict[str, Any]) -> date | None:
         return None
 
 
+REPETIDA_MIN = 60  # pagamento pelo telefone igual (quem, valor, loja) até 60 min de outro: pode ser o mesmo, vai para o sino
+
+
+def _min_entre(a: Any, b: Any) -> float:
+    """Minutos entre duas horas ISO (sem hora: muito longe)."""
+    ha, hb = _hora(a), _hora(b)
+    if ha is None or hb is None:
+        return 1e9
+    try:
+        return abs((ha - hb).total_seconds()) / 60
+    except TypeError:  # uma com fuso e outra sem
+        return abs((ha.replace(tzinfo=None) - hb.replace(tzinfo=None)).total_seconds()) / 60
+
+
+def _avisada(db: dict[str, Any], c: dict[str, Any]) -> bool:
+    return any(m.get("repetida") and m.get("status") == "pendente" and m.get("compra") == c["id"] for m in db.get("mudancas") or [])
+
+
+def avisar_repetida(db: dict[str, Any], c: dict[str, Any], outra: dict[str, Any]) -> None:
+    """Pagamento pelo telefone que parece repetido (o iPhone avisou duas vezes): não apaga sozinho, pergunta no sino.
+    Confirmar = foram duas compras · Desfazer = foi uma só (esta vai para as excluídas, dá para recuperar)."""
+    from .lista import anotar_mudanca
+    if c.get("excluida_em") or _avisada(db, c):
+        return
+    hora = lambda x: str(x.get("emissao") or "")[11:16]
+    anotar_mudanca(db, c, f"Pagamento pelo telefone repetido? Chegaram dois de {fmt_brl(c.get('valor_pago'))} nesta loja "
+                          f"({hora(outra)} e {hora(c)}). Confirmar = foram duas compras · Desfazer = foi uma só (apaga esta; "
+                          "fica nas excluídas).", {})
+    db["mudancas"][-1]["repetida"] = True
+
+
 def candidata(db: dict[str, Any], nota: dict[str, Any]) -> dict[str, Any] | None:
-    """A compra à mão que é esta nota, se houver exatamente uma que passa em todas as regras."""
+    """A compra à mão que é esta nota, se houver exatamente uma que passa em todas as regras.
+    Duas ou mais iguais, todas pelo telefone (o iPhone avisou duas vezes): fica a de hora mais perto da nota, e as outras
+    vão para o sino como possível repetida (_outras_iguais)."""
+    escolhida, _ = _candidatas(db, nota)
+    return escolhida
+
+
+def _candidatas(db: dict[str, Any], nota: dict[str, Any]) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
     v, d = nota.get("valor_pago"), _dia(nota)
     if v is None or d is None:
-        return None
+        return None, []
     nomes = [nota["loja"].get("nome") or "", nota["loja"].get("fantasia") or ""]
     achadas, perto = [], []
     for c in db.get("compras") or []:
@@ -123,8 +161,12 @@ def candidata(db: dict[str, Any], nota: dict[str, Any]) -> dict[str, Any] | None
             continue
         achadas.append(c)
     if len(achadas) == 1:
-        return achadas[0]
-    return perto[0] if not achadas and len(perto) == 1 else None
+        return achadas[0], []
+    if len(achadas) > 1 and all(c.get("via") == "applepay" for c in achadas):
+        # a já avisada como repetida fica por último: assim a nota junta com a primeira e a repetida continua no sino
+        achadas.sort(key=lambda c: (_avisada(db, c), _min_entre(c.get("emissao"), nota.get("emissao"))))
+        return achadas[0], achadas[1:]
+    return (perto[0] if not achadas and len(perto) == 1 else None), []
 
 
 def _divergencia(db: dict[str, Any], compra: dict[str, Any], m: dict[str, Any], meu: dict[str, Any], alvo: dict[str, Any], da_nota: str) -> None:
@@ -147,9 +189,11 @@ def _divergencia(db: dict[str, Any], compra: dict[str, Any], m: dict[str, Any], 
 
 def juntar(db: dict[str, Any], compra: dict[str, Any]) -> dict[str, Any] | None:
     """Antes de gravar a compra nova da nota: se ela é uma compra à mão, leva o que vocês informaram e tira a à mão."""
-    m = candidata(db, compra)
+    m, outras = _candidatas(db, compra)
     if not m:
         return None
+    for o in outras:  # outro pagamento pelo telefone igual no mesmo dia: pode ser repetido, pergunta no sino
+        avisar_repetida(db, o, m)
     compra["quem"] = m.get("quem") or compra.get("quem")
     if m.get("via") == "applepay":  # o nome do Apple Pay vira o nome da loja, se ela ainda não tem um
         adotar_nome_applepay(db, compra.get("loja") or {}, (m.get("loja") or {}).get("nome") or "")

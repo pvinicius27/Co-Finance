@@ -102,7 +102,8 @@ def _mudancas_resolvidas(db: dict[str, Any]) -> bool:
         if m.get("status") != "pendente":
             continue
         c = por_id.get(m["compra"])
-        if not c or c.get("excluida_em") or any((a.get("em") or "") > m["em"] and a.get("acao") != "apelido" for a in c.get("ajustes") or []):
+        if not c or c.get("excluida_em") or (not m.get("repetida")  # repetida: editar (ex.: o crédito no aviso) não responde
+                                              and any((a.get("em") or "") > m["em"] and a.get("acao") != "apelido" for a in c.get("ajustes") or [])):
             m["status"], m["decidido_em"] = "resolvida na compra", now_iso()
             mudou = True
     return mudou
@@ -129,6 +130,10 @@ def mudanca(p: dict[str, Any]) -> dict[str, Any]:
             return {"ok": True, "status": "mudanca", "mensagem": "Essa mudança já foi conferida."}
         if dec == "desfazer":
             c = next((x for x in db["compras"] if x["id"] == m["compra"]), None)
+            if m.get("repetida") and c:  # pagamento pelo telefone repetido: foi uma compra só, esta vai para as excluídas
+                db["compras"].remove(c)
+                c["excluida_em"] = now_iso()
+                guardar_excluida(db, c)
             for k, v in (m.get("antes") or {}).items() if c else []:
                 if v is None:
                     c.pop(k, None)

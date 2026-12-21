@@ -9,10 +9,12 @@ import logging
 import re
 import time
 import unicodedata
+from datetime import datetime, timedelta
 from typing import Any, Callable
 
 from aiohttp import web
 from homeassistant.core import Event, HomeAssistant
+from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
 
@@ -225,6 +227,9 @@ class Ponte:
         pg = _pagamento(titulo, texto, str(at.get("package") or ""))
         if not pg:
             return
+        # a hora da compra escrita no aviso ("no dia 21/12 às 13:01"): o banco avisa em todos os celulares do cartão, às vezes
+        # um deles bem depois (21/12: 11 min); com a hora da compra, o motor reconhece que é a mesma e não lança de novo
+        pg["quando"] = _hora_da_compra(f"{titulo}\n{texto}", dt_util.now())
         nomes = self._nomes_celular(ent)
         pessoas = (await self.rodar({"acao": "pagamento_telefones"})).get("pessoas") or []
         dono_cel = next((x["quem"] for x in pessoas if str(x.get("celular") or "").removeprefix("notify.mobile_app_") in nomes), None)
@@ -259,7 +264,10 @@ class Ponte:
 
     async def _lancar(self, pg: dict[str, Any], quem: str, avisar: bool = True) -> dict[str, Any]:
         r = await self.rodar({"acao": "applepay", "valor": f"{pg['valor']:.2f}".replace(".", ","), "loja": pg["loja"], "cartao": pg["cartao"],
-                              "parcelas": pg.get("parcelas") or 1, "quem": quem})
+                              "parcelas": pg.get("parcelas") or 1, "quem": quem, **({"quando": pg["quando"]} if pg.get("quando") else {})})
+        if r.get("registradas") == 0:  # a mesma compra já tinha chegado (aviso atrasado de outro celular): nada a perguntar
+            self.diario(f"Pagamento pelo telefone (Android): aviso repetido, já lançado ({pg['valor']:.2f} em {pg['loja'] or '?'})")
+            return {**r, "repetido": True}
         if avisar:
             await self.avisar(tipo="applepay" if r.get("status") == "applepay" else "compra", status=r.get("status"), titulo=r.get("titulo", ""),
                               mensagem=r.get("mensagem", ""), quem=r.get("quem") or quem, id=r.get("id", ""))
@@ -277,6 +285,8 @@ class Ponte:
             return
         ent["esperando"] = False
         r = await self._lancar(ent["pg"], ent["dono"], avisar=False)
+        if r.get("repetido"):
+            return
         if r.get("status") == "applepay" and r.get("id"):
             await self.avisar(tipo="quem_comprou", id=r["id"], pessoas=ent["pessoas"], mensagem=r.get("mensagem", ""), quem=ent["dono"])
         else:
@@ -396,6 +406,25 @@ def _mesma_compra(a: dict[str, Any], b: dict[str, Any]) -> bool:
         return False
     la, lb = _palavras_loja(a.get("loja") or ""), _palavras_loja(b.get("loja") or "")
     return not la or not lb or bool(la & lb)
+
+
+_HORA_TXT = re.compile(r"(?i)\b(\d{1,2})/(\d{1,2})(?:/(\d{2,4}))?\s*(?:,|-|às|as)?\s*(\d{1,2})[:h](\d{2})\b")
+
+
+def _hora_da_compra(texto: str, agora: datetime) -> str | None:
+    """"no dia 21/12 às 13:01" → a hora da compra (ISO, no fuso do HA). Sem data e hora no aviso, ou fora de 2 dias: None."""
+    m = _HORA_TXT.search(texto)
+    if not m:
+        return None
+    dia, mes, ano, h, mi = (int(x) if x else None for x in m.groups())
+    ano = (ano + 2000 if ano < 100 else ano) if ano else agora.year
+    try:
+        d = agora.replace(year=ano, month=mes, day=dia, hour=h, minute=mi, second=0, microsecond=0)
+        if not m[3] and d - agora > timedelta(days=1):  # aviso de 31/12 lido em 01/01
+            d = d.replace(year=ano - 1)
+    except ValueError:
+        return None
+    return d.isoformat() if abs((agora - d).total_seconds()) <= 2 * 86400 else None
 
 
 def _pagamento(titulo: str, texto: str, pacote: str = "") -> dict | None:

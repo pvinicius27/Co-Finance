@@ -157,7 +157,9 @@ def _ap_um(db: dict[str, Any], p: dict[str, Any]) -> tuple[dict[str, Any], bool]
     lst = db.setdefault("applepay", [])
     agora = datetime.now()
     quando = _quando(p.get("quando"))
-    igual = lambda x: x["quem"] == quem and abs(x["valor"] - valor) < 0.005 and x["loja"] == loja
+    kid = _cartao_carteira(db, nome_cartao, quem)
+    # mesma pessoa ou o mesmo cartão: cartão dos dois avisa nos dois celulares, e "Quem comprou?" pode ter trocado a pessoa
+    igual = lambda x: (x["quem"] == quem or (kid and x.get("cartao") == kid)) and abs(x["valor"] - valor) < 0.005 and x["loja"] == loja
     for x in lst:
         if not igual(x):
             continue
@@ -168,7 +170,7 @@ def _ap_um(db: dict[str, Any], p: dict[str, Any]) -> tuple[dict[str, Any], bool]
         elif abs((agora - datetime.fromisoformat(x.get("recebido_em") or x["em"]).replace(tzinfo=None)).total_seconds()) < 600:
             return x, False  # o Atalhos às vezes dispara duas vezes: mesma compra em 10 min = a mesma (já lançada ou não)
     x = {"id": f"ap{agora:%Y%m%d%H%M%S%f}", "em": quando.isoformat() if quando else now_iso(), "valor": valor, "loja": loja,
-         "cartao_nome": nome_cartao, "cartao": _cartao_carteira(db, nome_cartao, quem), "quem": quem, "status": "pendente"}
+         "cartao_nome": nome_cartao, "cartao": kid, "quem": quem, "status": "pendente"}
     if parcelas > 1:
         x["parcelas"] = parcelas
     if quando:
@@ -247,6 +249,11 @@ def applepay(p: dict[str, Any]) -> dict[str, Any]:
     for y, nova in feitos:  # compra nova sobe na hora; a nota que vier depois se junta a ela
         if nova and y["status"] == "pendente":
             _lancar_ap(y["id"])
+    if any(nova for _, nova in feitos):
+        with file_lock():
+            db = load_db()
+            if _ap_repetidas(db, [y["id"] for y, nova in feitos if nova]):
+                save_db(db)
     casados = []
     if any(nova for _, nova in feitos):  # loja online: o e-mail do pedido (sem valor) já chegou? vira uma compra só
         from .pedidos import casar_telefone_email, resumo_telefone
@@ -271,6 +278,28 @@ def applepay(p: dict[str, Any]) -> dict[str, Any]:
     novas = sum(1 for _, nova in feitos if nova)
     r["registradas"], r["ignoradas"] = novas, len(itens) - novas  # ignoradas: já recebidas antes (duplicadas) ou linha inválida
     return r
+
+
+def _ap_repetidas(db: dict[str, Any], ids: list[str]) -> bool:
+    """Pagamento pelo telefone novo, lançado, igual a outro (quem, valor e loja) até REPETIDA_MIN antes: o iPhone pode ter
+    avisado duas vezes. Continua lançado e vai para o sino (Confirmar = duas compras · Desfazer = apaga o repetido)."""
+    from .juntar import REPETIDA_MIN, _min_entre, avisar_repetida
+    lst = db.get("applepay") or []
+    por_id = {c["id"]: c for c in db["compras"]}
+    mudou = False
+    for y in (x for x in lst if x["id"] in ids):
+        c = por_id.get(y.get("compra") or "")
+        if not c or y.get("status") != "lancada":
+            continue  # juntou com uma nota (veio com cupom) ou ainda não lançou: nada a avisar
+        anteriores = lst[:lst.index(y)]  # só os que chegaram antes dele: dois iguais na mesma fila avisam uma vez
+        antes = next((por_id[z["compra"]] for z in reversed(anteriores) if z.get("compra") in por_id and z["compra"] != c["id"]
+                      and (z["quem"] == y["quem"] or (y.get("cartao") and z.get("cartao") == y["cartao"])) and z["loja"] == y["loja"] and abs(z["valor"] - y["valor"]) < 0.005
+                      and _min_entre(z["em"], y["em"]) <= REPETIDA_MIN), None)
+        if antes:
+            n = len(db.get("mudancas") or [])
+            avisar_repetida(db, c, antes)
+            mudou = mudou or len(db.get("mudancas") or []) > n
+    return mudou
 
 
 def _ap_resposta(db: dict[str, Any], x: dict[str, Any]) -> dict[str, Any]:

@@ -2,6 +2,13 @@
 
 Cada versão sai como **Release** no GitHub. O HACS mostra o número da versão (1.0.0, 1.0.1…) e deixa escolher qual instalar: veja [Atualizar ou voltar de versão](README.md#atualizar-ou-voltar-de-versão).
 
+## 1.3.2 — Pagamento pelo telefone não duplica mais
+
+- **Cartão usado por duas pessoas (Android):** o banco avisa a compra nos dois celulares, às vezes um deles bem depois. Agora vale a hora da compra escrita no aviso ("no dia 21/12 às 13:01"): o aviso atrasado do outro celular é reconhecido como a mesma compra, não lança de novo e não manda outra notificação. A compra fica com a hora real da compra.
+- **Mesma pessoa ou mesmo cartão:** mesmo que alguém tenha respondido "Quem comprou?" com outra pessoa, o aviso repetido do mesmo cartão não vira outra compra.
+- **Repetido sem a hora:** outro pagamento igual (mesmo valor e loja, mesma pessoa ou mesmo cartão) em até 60 minutos entra, mas vai para o sino: Confirmar = foram duas compras · Desfazer = foi uma só (vai para as excluídas).
+- **Nota com dois pagamentos iguais:** a nota junta com o pagamento de hora mais perto, e o outro vai para o sino com a mesma pergunta. Antes a nota não juntava com nenhum e a compra ficava em triplo.
+
 ## 1.3.1 — Nota do vendedor com cupom não fica mais em dobro
 
 - **Cupom da plataforma:** a nota do vendedor vem com o preço cheio e o cartão cobra com o cupom, então os valores não batem e a compra ficava em dobro. Agora a nota e a cobrança do banco (fatura ou aviso do telefone) juntam pelo pedido do e-mail (mesmo vendedor, mesmo dia), sem precisar do print.
