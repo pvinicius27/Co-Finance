@@ -972,11 +972,12 @@ def parados(db: dict[str, Any]) -> list[dict[str, Any]]:
         d = _dia(x.get("data") or x.get("registrado_em"))
         dif, val = x.get("data_diferente"), x.get("valor_diferente")
         sem_print = x.get("situacao") == "aguardando_print" and not _compra(db, x.get("fatura_compra"))  # a fatura já trouxe: o print é opcional
+        espera = bool(sem_print and d and (hoje - d).days <= FATURA_MAX_DIAS and not _fatura_ja_cobre(db, d))  # a fatura ainda pode trazer: só no calendário
         if dif or val or x.get("situacao") == "conferir_cartao" or sem_print or (x.get("situacao") in ("aguardando_pagamento", "pago_sem_detalhes") and d and (hoje - d).days > PARADO_DIAS):
             out.append({"id": x["id"], "loja": x["loja"], "data": x.get("data"), "total": x.get("total"),
                         "situacao": "data_diferente" if dif else "valor_diferente" if val else x["situacao"], "datas": dif, "valores": val,
                         "final": (x.get("pagamento") or {}).get("final"),
-                        "lojas": [y.get("vendedor") for y in x["partes"]], "quem": x.get("quem"),
+                        "lojas": [y.get("vendedor") for y in x["partes"]], "quem": x.get("quem"), "esperando_fatura": espera,
                         **({"produtos": [i.get("descricao") for y in x["partes"] for i in y.get("itens") or [] if i.get("descricao")][:3],
                             "qtd": sum(int(y.get("qtd_produtos") or 1) for y in x["partes"])} if sem_print else {})})
     return out
@@ -990,19 +991,94 @@ def email_ml_da_fatura(db: dict[str, Any], grupos: list[dict[str, Any]]) -> dict
     livres = [x for x in db.get("pedidos") or [] if x.get("situacao") == "aguardando_print" and not _compra(db, x.get("fatura_compra"))]
     if not livres:
         return {}
-    cand: dict[int, list[dict[str, Any]]] = {}
+    cands = []
     for n, g in enumerate(grupos):
         d = _dia(g.get("data"))
         for ped in livres:
             m, dp = leitor_da_loja(ped["loja"]), _dia(ped.get("data"))
             if (m and d and dp and re.search(m.NA_FATURA, g.get("descricao") or "", re.I)
                     and JANELA_FATURA[0] <= (d - dp).days <= JANELA_FATURA[1]):
-                cand.setdefault(n, []).append(ped)
-    por_ped: dict[str, int] = {}
-    for n, ps in cand.items():
-        for ped in ps:
-            por_ped[ped["id"]] = por_ped.get(ped["id"], 0) + 1
-    return {n: ps[0] for n, ps in cand.items() if len(ps) == 1 and por_ped[ps[0]["id"]] == 1}
+                cands.append((n, ped, d == dp))
+    return dict(_pares(cands))
+
+
+def _pares(cands: list[tuple[Any, dict[str, Any], bool]]) -> list[tuple[Any, dict[str, Any]]]:
+    """(linha, pedido, mesmo dia?) possíveis → os pares sem dúvida: a linha com um único pedido possível e o pedido com
+    uma única linha; ou, havendo mais de um, o único par do MESMO DIA dos dois lados. Duas no mesmo dia: nenhum."""
+    por_k: dict[Any, list[tuple[dict[str, Any], bool]]] = {}
+    por_p: dict[str, list[tuple[Any, bool]]] = {}
+    for k, ped, md in cands:
+        por_k.setdefault(k, []).append((ped, md))
+        por_p.setdefault(ped["id"], []).append((k, md))
+    out, usados = [], set()
+    for k, ps in por_k.items():
+        if len(ps) == 1 and len(por_p[ps[0][0]["id"]]) == 1:
+            ped = ps[0][0]
+        else:
+            mesmo = [pd for pd, md in ps if md]
+            ped = mesmo[0] if len(mesmo) == 1 and sum(1 for _, md in por_p[mesmo[0]["id"]] if md) == 1 else None
+        if ped is not None and ped["id"] not in usados:
+            usados.add(ped["id"])
+            out.append((k, ped))
+    return out
+
+
+def juntar_com_faturas_lidas(db: dict[str, Any]) -> list[str]:
+    """E-mail da loja sem valor (Mercado Livre "Você comprou") × compra que a fatura já lançou antes ("MERCADOLIVRE*…"):
+    a fatura foi lida antes do e-mail chegar, então nunca se encontraram. Mesma regra da leitura da fatura (_pares).
+    A compra só ganha o produto e o vendedor; valor, cartão e data ficam os da fatura."""
+    livres = [x for x in db.get("pedidos") or [] if x.get("situacao") == "aguardando_print" and not _compra(db, x.get("fatura_compra"))]
+    if not livres:
+        return []
+    feito = []
+    cnpjs = {str(x["partes"][0].get("cnpj") or "")[:8] for x in livres if len(x.get("partes") or []) == 1 and x["partes"][0].get("cnpj")}
+    # só a nota que a fatura já confirmou (a linha da fatura é dela): valor e cartão certos, nada de dinheiro muda
+    na_fatura = {l.get("compra") for f in (db.get("faturas_banco") or {}).values() for l in f.get("linhas") or [] if l.get("compra")}
+    for nota in list(db["compras"]):  # a nota do vendedor chegou antes do e-mail: a regra da nota (CNPJ do vendedor, um pedido só)
+        cn = re.sub(r"\D", "", str((nota.get("loja") or {}).get("cnpj") or ""))
+        if (nota.get("pedido") or nota.get("excluida_em") or nota.get("origem") not in ("nfe", "nfce") or cn[:8] not in cnpjs
+                or nota["id"] not in na_fatura):
+            continue
+        ped = _nota_sem_valor(db, nota)
+        if ped:
+            feito.append(f"{ped['loja']} de {_ddmm(ped.get('data'))}: o e-mail entrou na nota do vendedor ({fmt_brl(nota.get('valor_pago'))})")
+    livres = [x for x in livres if x.get("situacao") == "aguardando_print"]
+    lotes = {x["id"] for x in db.get("lotes_fatura") or [] if x.get("status") == "pendente"}
+    fbs = db.get("faturas_banco") or {}
+    cands = []
+    for c in db["compras"]:
+        fb = c.get("fatura_banco") or {}
+        if c.get("via") != "fatura" or c.get("excluida_em") or c.get("pedido_email") or c.get("pedido") or fb.get("lote") in lotes:
+            continue
+        if any(((fbs.get(fid) or {}).get("linhas") or [{}] * (i + 1))[i].get("pedido") for fid, i, _ in fb_linhas(c)
+               if i < len((fbs.get(fid) or {}).get("linhas") or [])):
+            continue
+        d = _dia(c.get("emissao"))
+        for ped in livres:
+            m, dp = leitor_da_loja(ped["loja"]), _dia(ped.get("data"))
+            if (m and d and dp and c["id"] not in (ped.get("nao_e") or []) and re.search(m.NA_FATURA, fb.get("descricao") or "", re.I)
+                    and JANELA_FATURA[0] <= (d - dp).days <= JANELA_FATURA[1]):
+                cands.append((c["id"], ped, d == dp))
+    for cid, ped in _pares(cands):
+        c = _compra(db, cid)
+        if c:
+            completar_pelo_email(c, ped)
+            feito.append(f"{ped['loja']} de {_ddmm(ped.get('data'))}: o e-mail entrou na compra da fatura ({fmt_brl(c.get('valor_pago'))})")
+    return feito
+
+
+def _fatura_ja_cobre(db: dict[str, Any], dia: date) -> bool:
+    """As faturas que podiam trazer a compra desse dia já foram lidas? Cada cartão com fatura lida perto dessa época
+    precisa ter uma fatura lida que fecha nesse dia ou depois."""
+    fbs = [f for f in (db.get("faturas_banco") or {}).values() if _dia(f.get("vence"))]
+    cartoes = {f.get("cartao") for f in fbs if -120 <= (_dia(f["vence"]) - dia).days}
+    if not cartoes:
+        return True
+    return all(any(f.get("cartao") == k and _dia(f.get("fecha") or f.get("vence")) and _dia(f.get("fecha") or f.get("vence")) >= dia for f in fbs)
+               for k in cartoes)
+
+
+FATURA_MAX_DIAS = 45  # sem saber o cartão: depois disso a compra vai para o sino mesmo sem as faturas
 
 
 def janela_telefone(db: dict[str, Any]) -> int:
@@ -1042,7 +1118,7 @@ def casar_telefone_email(db: dict[str, Any]) -> list[tuple[dict[str, Any], dict[
             rx = getattr(m, "NA_FATURA", "") if m else ""
             if not rx or not hp or not (re.search(rx, x["loja"], re.I) or re.search(rx.lstrip("^"), x["loja"], re.I)):
                 continue
-            if abs((hx - hp).total_seconds()) <= jan:
+            if abs((hx - hp).total_seconds()) <= jan and c["id"] not in (ped.get("nao_e") or []):
                 cand.setdefault(x["id"], []).append(ped)
                 por_ped[ped["id"]] = por_ped.get(ped["id"], 0) + 1
                 tel[x["id"]] = (x, c)
@@ -1076,6 +1152,8 @@ def completar_pelo_email(c: dict[str, Any], ped: dict[str, Any], trocar_quem: bo
     (sai do sino: o print continua bem-vindo, para os preços de cada produto)."""
     pt = ped["partes"][0] if ped.get("partes") else {}
     its = [i.get("descricao") for y in ped.get("partes") or [] for i in y.get("itens") or [] if i.get("descricao")]
+    c["antes_email"] = {"loja": copy.deepcopy(c.get("loja")), "item": ((c.get("itens") or [{}])[0]).get("descricao"), "quem": c.get("quem"),
+                        "categoria": c.get("categoria"), "subcategoria": c.get("subcategoria"), "classe_via": c.get("classe_via")}
     n = sum(int(y.get("qtd_produtos") or 1) for y in ped.get("partes") or []) or 1
     if pt.get("vendedor"):
         c["loja"] = {**(c.get("loja") or {}), "nome": f"{ped['loja']} · {pt['vendedor']}", **({"cnpj": pt["cnpj"]} if pt.get("cnpj") else {})}
@@ -1111,6 +1189,28 @@ def pedido_decidir(p: dict[str, Any]) -> dict[str, Any]:
             save_db(db)
             return {"ok": True, "status": "pedido_data", "mensagem": f"Pedido {ped['loja']} ({fmt_brl(ped.get('total'))}): fica o dia {_ddmm(dia)}"
                                                                      f" ({'da fatura' if p['decisao'] == 'data_fatura' else 'do pagamento'})."}
+        if p.get("decisao") == "separar":  # "Não é esta compra": a compra volta a ser só da fatura (ou do telefone)
+            c = _compra(db, ped.get("fatura_compra"))
+            if not c:
+                raise Falha("Esse e-mail não está junto de nenhuma compra.")
+            a = c.pop("antes_email", None) or {}
+            if a:
+                c["loja"] = a.get("loja") or c.get("loja")
+                if c.get("itens") and a.get("item") is not None:
+                    c["itens"][0]["descricao"] = a["item"]
+                for k in ("quem", "categoria", "subcategoria", "classe_via"):
+                    if a.get(k) is not None:
+                        c[k] = a[k]
+            c.pop("pedido_email", None)
+            c.pop("pedido_telefone", None)
+            for x in db.get("applepay") or []:
+                if x.get("pedido_email") == ped["id"]:
+                    x.pop("pedido_email", None)
+            ped.pop("fatura_compra", None)
+            ped.setdefault("nao_e", []).append(c["id"])
+            save_db(db)
+            return {"ok": True, "status": "pedido_separado", "mensagem": f"Separado: o e-mail {ped['loja']} de {_ddmm(ped.get('data'))} voltou para o sino "
+                                                                         f"e a compra de {fmt_brl(c.get('valor_pago'))} ficou como antes."}
         if p.get("decisao") == "descartar":
             if any(x.get("compra") for x in ped["partes"]):
                 raise Falha("Esse pedido já tem compras lançadas; para tirar, exclua as compras.")
@@ -1301,7 +1401,7 @@ def revisar_pedidos(db: dict[str, Any]) -> list[str]:
                 elif f and ped.get("valor_conferido") != f["linha"] and (ped.get("valor_diferente") or {}).get("linha") != f["linha"]:
                     ped["valor_diferente"] = {k: f[k] for k in ("fatura", "pedido", "linha", "descricao", "dia")}
                     feito.append(f"pedido de {_ddmm(ped['data'])}: valor na fatura diferente (veja no sino)")
-    return feito
+    return feito + juntar_com_faturas_lidas(db)
 
 
 def _fatura_parecida(db: dict[str, Any], ped: dict[str, Any]) -> dict[str, Any] | None:

@@ -160,3 +160,15 @@ def migrar_v7(db: dict[str, Any]) -> None:
     forma({ch: v for ch, v in db.items() if ch != "cartoes"})
     db["versao"] = 7
     save_db(db)
+
+
+def migrar_v8(db: dict[str, Any]) -> None:
+    """v7 → v8: e-mails de loja online sem valor (Mercado Livre) que chegaram depois da fatura já lida: juntam com a
+    compra da fatura (mesma regra da leitura da fatura, com o desempate pelo mesmo dia). Guarda o arquivo antes."""
+    from .pedidos import juntar_com_faturas_lidas
+    antigo = DATA_DIR / "compras.antes-v8.json"
+    if DB_PATH.exists() and not antigo.exists():
+        shutil.copy2(DB_PATH, antigo)
+    juntar_com_faturas_lidas(db)
+    db["versao"] = 8
+    save_db(db)

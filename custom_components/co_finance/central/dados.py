@@ -73,6 +73,8 @@ def load_db() -> dict[str, Any]:
             _migracoes().migrar_v6(db)  # Veículos: sem chassi e sem placa inteira
         if (db.get("versao") or 1) < 7:
             _migracoes().migrar_v7(db)  # bandeira só a rede; Alelo, VR… são emissores; forma "Alelo" → "Benefício"
+        if (db.get("versao") or 1) < 8:
+            _migracoes().migrar_v8(db)  # e-mail do Mercado Livre × compra da fatura lida antes
         for k, v in fresh_db().items():
             db.setdefault(k, v)
     db["categorias"] = [a["nome"] for a in db["arvore"]]

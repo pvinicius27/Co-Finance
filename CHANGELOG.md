@@ -2,6 +2,13 @@
 
 Cada versão sai como **Release** no GitHub. O HACS mostra o número da versão (1.0.0, 1.0.1…) e deixa escolher qual instalar: veja [Atualizar ou voltar de versão](README.md#atualizar-ou-voltar-de-versão).
 
+## 1.3.0 — Mercado Livre antigos saem do sino
+
+- **Desempate pelo mesmo dia:** o e-mail do Mercado Livre sem valor junta com a linha "MERCADOLIVRE*" da fatura quando há uma só possível, ou, havendo várias, uma só no mesmo dia do e-mail. Duas no mesmo dia: não junta.
+- **Faturas já lidas:** o e-mail que chegou depois da fatura agora também encontra a compra da fatura (e a nota do vendedor que a fatura já confirmou). Na atualização, isso roda uma vez nas compras antigas (o arquivo de antes fica guardado). Valor, cartão e data não mudam: a compra só ganha o produto e o vendedor.
+- **Sino mais limpo:** a compra do Mercado Livre que a fatura ainda pode trazer fica só no calendário ("aguardando o valor"); vai para o sino quando as faturas daquele período já foram lidas sem ela, ou depois de 45 dias.
+- **Não é esta compra:** na ficha da compra, "Produto pelo e-mail › Não é esta compra" separa de novo e devolve o e-mail ao sino.
+
 ## 1.2.9 — Mercado Livre junta com o aviso do banco
 
 - **Mercado Livre + pagamento pelo telefone:** o aviso do banco no celular (Android; no iPhone, quando passa pela Carteira) traz o valor e o cartão; o e-mail "Você comprou" traz o produto e o vendedor. Quando os dois chegam perto um do outro, viram uma compra só, sem pedir o print. A ordem não importa. Duas compras na loja ao mesmo tempo: não junta (fica o print ou a fatura).
