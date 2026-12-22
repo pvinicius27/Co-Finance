@@ -64,10 +64,12 @@ def opcoes_cartao(db: dict[str, Any], c: dict[str, Any], trocar: bool = False) -
         t = _tipo_pag(pg)
         if t in ("Crédito", "Débito") and not pg.get("forma_suposta"):
             ks = candidatos(db, c, pg, pela_bandeira=False)  # a bandeira da nota às vezes vem errada: todos que servem
-            if len(ks) < 2:
+            # a maquininha imprime "crédito" ou "débito" também para o vale (Alelo, VR…): o cartão de benefício da pessoa entra junto
+            vales = [(_rotulo(db, k, "Benefício"), k["id"], COD_FORMA["Benefício"]) for k in _vales(db, c.get("quem")) if k not in ks]
+            if len(ks) + len(vales) < 2:
                 return None  # um só já foi sugerido na entrada; nenhum: não há o que oferecer
             ops = [(_rotulo(db, k, t), k["id"], COD_FORMA[t]) for k in ks]
-            return i, _alfa(ops, ordem, MAX_BOTOES)
+            return i, _alfa(_alfa(ops, ordem, MAX_BOTOES - len(vales)) + vales, ordem, MAX_BOTOES)
         idx = i  # forma "Outros" na nota: pergunta a forma junto
     else:
         idx = -1
@@ -86,6 +88,11 @@ def opcoes_cartao(db: dict[str, Any], c: dict[str, Any], trocar: bool = False) -
         return None
     ops = _alfa(ops, ordem, MAX_BOTOES - 2) + [("Pix", "", "P"), ("Dinheiro", "", "$")]
     return idx, ops
+
+
+def _vales(db: dict[str, Any], quem: str | None) -> list[dict[str, Any]]:
+    """Cartões de benefício que a pessoa usa hoje (o vale é de quem recebe, como o débito é do titular)."""
+    return [k for k in db.get("cartoes") or [] if quem in usam_hoje(k) and k.get("ativo", True) and aceita(k, "Benefício") and k.get("dono") == quem]
 
 
 def acoes_cartao(db: dict[str, Any], c: dict[str, Any], trocar: bool = False) -> list[dict[str, str]] | None:

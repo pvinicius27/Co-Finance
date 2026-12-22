@@ -2,6 +2,10 @@
 
 Cada versão sai como **Release** no GitHub. O HACS mostra o número da versão (1.0.0, 1.0.1…) e deixa escolher qual instalar: veja [Atualizar ou voltar de versão](README.md#atualizar-ou-voltar-de-versão).
 
+## 1.3.3 — Vale (Alelo, VR…) no aviso "Como pagou?"
+
+- A maquininha costuma imprimir "Cartão de Crédito" (ou débito) na nota também quando o pagamento foi com vale. Agora, quando a nota diz crédito ou débito sem dizer o cartão, o aviso "Como pagou?" mostra também os cartões de benefício da pessoa. Tocar no vale grava a forma como Benefício, mesmo que a nota diga crédito.
+
 ## 1.3.2 — Pagamento pelo telefone não duplica mais
 
 - **Cartão usado por duas pessoas (Android):** o banco avisa a compra nos dois celulares, às vezes um deles bem depois. Agora vale a hora da compra escrita no aviso ("no dia 21/12 às 13:01"): o aviso atrasado do outro celular é reconhecido como a mesma compra, não lança de novo e não manda outra notificação. A compra fica com a hora real da compra.
